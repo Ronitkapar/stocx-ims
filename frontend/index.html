@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>STOCX / Inventory</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="#inventory" class="brand" id="brand-home" aria-label="STOCX Inventory">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.75L20 7.35V16.65L12 21.25L4 16.65V7.35L12 2.75Z"/>
+              <path d="M12 21.25V12"/>
+              <path d="M20 7.35L12 12L4 7.35"/>
+            </svg>
+          </span>
+          <span class="brand-name">STOCX</span>
+          <span class="brand-slash" aria-hidden="true">/</span>
+          <span class="brand-section" id="brand-section-label">Inventory</span>
+        </a>
+
+        <div class="global-search" role="search">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20L16.65 16.65"/>
+          </svg>
+          <input
+            type="search"
+            id="global-search-input"
+            class="global-search-input"
+            placeholder="Search inventory, SKUs, suppliers..."
+            autocomplete="off"
+            aria-label="Search inventory, SKUs, suppliers"
+          >
+          <button
+            type="button"
+            id="global-search-clear"
+            class="search-clear-btn"
+            aria-label="Clear search"
+            hidden
+          >&times;</button>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-primary" id="btn-header-add-product">
+            + Add Product
+          </button>
+          <button type="button" class="btn btn-secondary" id="btn-header-record-purchase">
+            + Record Purchase
+          </button>
+        </div>
+      </div>
+
+      <!-- Tab Navigation -->
+      <nav class="tabbar" aria-label="Workspace views">
+        <div class="tabbar-inner" role="tablist">
+          <button
+            type="button"
+            class="tab-btn is-active"
+            role="tab"
+            id="tab-inventory"
+            data-tab="inventory"
+            aria-selected="true"
+            aria-controls="view-inventory"
+          >Inventory</button>
+          <button
+            type="button"
+            class="tab-btn"
+            role="tab"
+            id="tab-suppliers"
+            data-tab="suppliers"
+            aria-selected="false"
+            aria-controls="view-suppliers"
+          >Suppliers</button>
+          <button
+            type="button"
+            class="tab-btn"
+            role="tab"
+            id="tab-purchases"
+            data-tab="purchases"
+            aria-selected="false"
+            aria-controls="view-purchases"
+          >Purchase Records</button>
+          <button
+            type="button"
+            class="tab-btn"
+            role="tab"
+            id="tab-warehouse"
+            data-tab="warehouse"
+            aria-selected="false"
+            aria-controls="view-warehouse"
+          >Warehouse 3D View</button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- Main Content -->
+    <main class="workspace">
+      <!-- View 1: Inventory -->
+      <section id="view-inventory" class="view-panel is-active" role="tabpanel" aria-labelledby="tab-inventory">
+        <div class="inventory-split">
+          <!-- Left Column (~66%) -->
+          <div class="inventory-main-col">
+            <!-- 4 Minimal KPI Cards -->
+            <div class="kpi-grid" aria-label="Inventory summary">
+              <article class="kpi-card">
+                <div class="kpi-label">Total Products</div>
+                <div class="kpi-value tabular-nums" id="kpi-total-products">0</div>
+              </article>
+              <article class="kpi-card">
+                <div class="kpi-label">
+                  <span>Low Stock</span>
+                  <span class="kpi-amber-dot" aria-hidden="true"></span>
+                </div>
+                <div class="kpi-value tabular-nums" id="kpi-low-stock">0</div>
+              </article>
+              <article class="kpi-card">
+                <div class="kpi-label">Active Suppliers</div>
+                <div class="kpi-value tabular-nums" id="kpi-active-suppliers">0</div>
+              </article>
+              <article class="kpi-card">
+                <div class="kpi-label">Total Purchases</div>
+                <div class="kpi-value tabular-nums" id="kpi-total-purchases">$0</div>
+              </article>
+            </div>
+
+            <!-- Inventory Table Card -->
+            <div class="surface-card table-card">
+              <div class="filter-bar">
+                <div class="filter-controls">
+                  <div class="inline-search-wrap">
+                    <svg class="inline-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="7"/>
+                      <path d="M20 20L16.65 16.65"/>
+                    </svg>
+                    <input
+                      type="search"
+                      id="inv-filter-search"
+                      class="input input-sm inline-search-input"
+                      placeholder="Search SKU or item..."
+                      aria-label="Filter inventory table"
+                    >
+                  </div>
+
+                  <select id="inv-filter-category" class="select select-sm" aria-label="Filter by category">
+                    <option value="">All categories</option>
+                  </select>
+
+                  <select id="inv-filter-supplier" class="select select-sm" aria-label="Filter by supplier">
+                    <option value="">All suppliers</option>
+                  </select>
+
+                  <select id="inv-filter-status" class="select select-sm" aria-label="Filter by status">
+                    <option value="">All statuses</option>
+                    <option value="in_stock">In Stock</option>
+                    <option value="low_stock">Low Stock</option>
+                    <option value="out_of_stock">Out of Stock</option>
+                  </select>
+                </div>
+
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-export-csv">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="7 10 12 15 17 10"/>
+                    <line x1="12" y1="15" x2="12" y2="3"/>
+                  </svg>
+                  Export CSV
+                </button>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table" id="inventory-table">
+                  <thead>
+                    <tr>
+                      <th>SKU</th>
+                      <th>Product</th>
+                      <th>Supplier</th>
+                      <th>Stock Level</th>
+                      <th class="num-col">Unit Cost</th>
+                      <th>Status</th>
+                      <th class="actions-col">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="inventory-tbody">
+                    <tr>
+                      <td colspan="7" class="table-empty">Loading inventory...</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="table-footer">
+                <div class="pagination-info tabular-nums" id="inv-pagination-info">Showing 0 items</div>
+                <div class="pagination-controls">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-inv-prev" disabled>Previous</button>
+                  <span class="pagination-page tabular-nums" id="inv-page-indicator">1 / 1</span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-inv-next" disabled>Next</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column (~34%): Warehouse Layout 3D Card -->
+          <aside class="inventory-side-col">
+            <div class="surface-card warehouse-card">
+              <div class="warehouse-card-header">
+                <div>
+                  <h2 class="card-title">Warehouse Layout (3D)</h2>
+                  <p class="card-subtitle" id="warehouse-subtitle">Zone B-04 • Racking system</p>
+                </div>
+              </div>
+
+              <div class="scene-mount scene-mount-compact" id="scene-mount-compact">
+                <!-- Single WebGL Stage (reparented between compact and full 3D view) -->
+                <div class="warehouse-stage" id="warehouse-stage">
+                  <div class="scene-canvas-host" id="scene-canvas-host"></div>
+
+                  <div class="scene-controls" role="group" aria-label="Camera controls">
+                    <button type="button" class="scene-ctrl-btn" id="btn-3d-zoom-in" title="Zoom in" aria-label="Zoom in">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <line x1="12" y1="5" x2="12" y2="19"/>
+                        <line x1="5" y1="12" x2="19" y2="12"/>
+                      </svg>
+                    </button>
+                    <button type="button" class="scene-ctrl-btn" id="btn-3d-zoom-out" title="Zoom out" aria-label="Zoom out">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <line x1="5" y1="12" x2="19" y2="12"/>
+                      </svg>
+                    </button>
+                    <button type="button" class="scene-ctrl-btn" id="btn-3d-reset" title="Reset camera" aria-label="Reset camera">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                        <path d="M3 3v5h5"/>
+                      </svg>
+                    </button>
+                  </div>
+
+                  <div class="scene-tooltip" id="scene-tooltip" hidden aria-live="polite">
+                    <div class="scene-tooltip-title tabular-nums" id="scene-tooltip-title"></div>
+                    <div class="scene-tooltip-sub tabular-nums" id="scene-tooltip-sub"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="warehouse-legend" aria-label="Stock status legend">
+                <span class="legend-item">
+                  <span class="legend-dot legend-dot-in" aria-hidden="true"></span>
+                  In Stock
+                </span>
+                <span class="legend-item">
+                  <span class="legend-dot legend-dot-low" aria-hidden="true"></span>
+                  Low Stock
+                </span>
+                <span class="legend-item">
+                  <span class="legend-dot legend-dot-empty" aria-hidden="true"></span>
+                  Empty
+                </span>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- View 2: Suppliers -->
+      <section id="view-suppliers" class="view-panel" role="tabpanel" aria-labelledby="tab-suppliers" hidden>
+        <div class="surface-card table-card">
+          <div class="view-toolbar">
+            <div class="view-toolbar-left">
+              <h2 class="section-heading">Suppliers</h2>
+              <div class="inline-search-wrap">
+                <svg class="inline-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="M20 20L16.65 16.65"/>
+                </svg>
+                <input
+                  type="search"
+                  id="sup-filter-search"
+                  class="input input-sm inline-search-input"
+                  placeholder="Search suppliers..."
+                  aria-label="Search suppliers"
+                >
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-supplier">
+              + Add Supplier
+            </button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Supplier</th>
+                  <th>Contact Email</th>
+                  <th>Phone</th>
+                  <th class="num-col">Lead Time</th>
+                  <th class="num-col">Products</th>
+                  <th class="actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="suppliers-tbody">
+                <tr>
+                  <td colspan="6" class="table-empty">Loading suppliers...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-footer">
+            <div class="pagination-info tabular-nums" id="sup-count-info">0 suppliers</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 3: Purchase Records -->
+      <section id="view-purchases" class="view-panel" role="tabpanel" aria-labelledby="tab-purchases" hidden>
+        <div class="surface-card table-card">
+          <div class="view-toolbar">
+            <div class="view-toolbar-left">
+              <h2 class="section-heading">Purchase Records</h2>
+              <div class="inline-search-wrap">
+                <svg class="inline-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="M20 20L16.65 16.65"/>
+                </svg>
+                <input
+                  type="search"
+                  id="po-filter-search"
+                  class="input input-sm inline-search-input"
+                  placeholder="Search PO, SKU, supplier..."
+                  aria-label="Search purchase records"
+                >
+              </div>
+              <select id="po-filter-supplier" class="select select-sm" aria-label="Filter purchases by supplier">
+                <option value="">All suppliers</option>
+              </select>
+              <select id="po-filter-product" class="select select-sm" aria-label="Filter purchases by product">
+                <option value="">All products</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-purchase">
+              + Record Purchase
+            </button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>PO Number</th>
+                  <th>Product</th>
+                  <th>Supplier</th>
+                  <th class="num-col">Quantity</th>
+                  <th class="num-col">Unit Cost</th>
+                  <th class="num-col">Total Cost</th>
+                  <th>Purchase Date</th>
+                  <th class="actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="purchases-tbody">
+                <tr>
+                  <td colspan="8" class="table-empty">Loading purchase records...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-footer">
+            <div class="pagination-info tabular-nums" id="po-count-info">0 purchase records</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 4: Warehouse 3D Full Inspection -->
+      <section id="view-warehouse" class="view-panel" role="tabpanel" aria-labelledby="tab-warehouse" hidden>
+        <div class="warehouse-full-split">
+          <div class="surface-card warehouse-full-canvas-card">
+            <div class="warehouse-card-header">
+              <div>
+                <h2 class="card-title">Warehouse 3D Inspection</h2>
+                <p class="card-subtitle" id="warehouse-full-subtitle">Zones A-C • Racking system</p>
+              </div>
+              <div class="warehouse-legend warehouse-legend-inline" aria-label="Stock status legend">
+                <span class="legend-item">
+                  <span class="legend-dot legend-dot-in" aria-hidden="true"></span>
+                  In Stock
+                </span>
+                <span class="legend-item">
+                  <span class="legend-dot legend-dot-low" aria-hidden="true"></span>
+                  Low Stock
+                </span>
+                <span class="legend-item">
+                  <span class="legend-dot legend-dot-empty" aria-hidden="true"></span>
+                  Empty
+                </span>
+              </div>
+            </div>
+            <div class="scene-mount scene-mount-full" id="scene-mount-full"></div>
+          </div>
+
+          <aside class="surface-card inspector-card" aria-label="SKU inspector">
+            <div id="inspector-content" class="inspector-body">
+              <div class="inspector-empty">
+                <h3 class="inspector-title">Select a bay crate</h3>
+                <p class="inspector-copy">Click any crate in the 3D warehouse to inspect live stock levels, bay assignment, and movement history.</p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Add / Edit Product -->
+  <div class="modal-backdrop" id="modal-product" role="dialog" aria-modal="true" aria-labelledby="modal-product-title" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-product-title">Add Product</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-product" aria-label="Close">&times;</button>
+      </div>
+      <form id="form-product" class="modal-form" novalidate>
+        <input type="hidden" id="prod-id">
+        <div class="form-alert" id="prod-form-error" role="alert" hidden></div>
+
+        <div class="form-grid-2">
+          <div class="form-field">
+            <label for="prod-sku">SKU</label>
+            <input type="text" id="prod-sku" name="sku" class="input" placeholder="SKU-11200" required>
+            <span class="field-error" data-error-for="sku"></span>
+          </div>
+          <div class="form-field">
+            <label for="prod-category">Category</label>
+            <input type="text" id="prod-category" name="category" class="input" list="category-suggestions" placeholder="Automation" required>
+            <datalist id="category-suggestions"></datalist>
+            <span class="field-error" data-error-for="category"></span>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="prod-name">Product Name</label>
+          <input type="text" id="prod-name" name="name" class="input" placeholder="24V Industrial PLC Controller" required>
+          <span class="field-error" data-error-for="name"></span>
+        </div>
+
+        <div class="form-field">
+          <label for="prod-supplier">Supplier</label>
+          <select id="prod-supplier" name="supplier_id" class="select" required></select>
+          <span class="field-error" data-error-for="supplier_id"></span>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-field">
+            <label for="prod-stock">Stock Qty</label>
+            <input type="number" id="prod-stock" name="stock_qty" class="input tabular-nums" min="0" step="1" value="0" required>
+            <span class="field-error" data-error-for="stock_qty"></span>
+          </div>
+          <div class="form-field">
+            <label for="prod-min">Min Threshold</label>
+            <input type="number" id="prod-min" name="min_threshold" class="input tabular-nums" min="0" step="1" value="10" required>
+            <span class="field-error" data-error-for="min_threshold"></span>
+          </div>
+          <div class="form-field">
+            <label for="prod-target">Target Stock</label>
+            <input type="number" id="prod-target" name="target_stock" class="input tabular-nums" min="1" step="1" value="50" required>
+            <span class="field-error" data-error-for="target_stock"></span>
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-field">
+            <label for="prod-cost">Unit Cost ($)</label>
+            <input type="number" id="prod-cost" name="unit_cost" class="input tabular-nums" min="0" step="0.01" value="0.00" required>
+            <span class="field-error" data-error-for="unit_cost"></span>
+          </div>
+          <div class="form-field">
+            <label for="prod-bay">Bay Code</label>
+            <input type="text" id="prod-bay" name="bay_code" class="input tabular-nums" placeholder="B-04" required>
+            <span class="field-error" data-error-for="bay_code"></span>
+          </div>
+          <div class="form-field">
+            <label for="prod-shelf">Shelf Level</label>
+            <select id="prod-shelf" name="shelf_level" class="select" required>
+              <option value="1">Level 1 (Bottom)</option>
+              <option value="2">Level 2 (Middle)</option>
+              <option value="3">Level 3 (Top)</option>
+            </select>
+            <span class="field-error" data-error-for="shelf_level"></span>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-product">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="prod-submit-btn">Save Product</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Supplier -->
+  <div class="modal-backdrop" id="modal-supplier" role="dialog" aria-modal="true" aria-labelledby="modal-supplier-title" hidden>
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-supplier-title">Add Supplier</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-supplier" aria-label="Close">&times;</button>
+      </div>
+      <form id="form-supplier" class="modal-form" novalidate>
+        <input type="hidden" id="sup-id">
+        <div class="form-alert" id="sup-form-error" role="alert" hidden></div>
+
+        <div class="form-field">
+          <label for="sup-name">Supplier Name</label>
+          <input type="text" id="sup-name" name="name" class="input" placeholder="Apex Tech Systems" required>
+          <span class="field-error" data-error-for="name"></span>
+        </div>
+
+        <div class="form-field">
+          <label for="sup-email">Contact Email</label>
+          <input type="email" id="sup-email" name="contact_email" class="input" placeholder="orders@supplier.com">
+          <span class="field-error" data-error-for="contact_email"></span>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-field">
+            <label for="sup-phone">Phone</label>
+            <input type="text" id="sup-phone" name="phone" class="input" placeholder="+1 (408) 555-0142">
+            <span class="field-error" data-error-for="phone"></span>
+          </div>
+          <div class="form-field">
+            <label for="sup-lead">Lead Time (days)</label>
+            <input type="number" id="sup-lead" name="lead_time_days" class="input tabular-nums" min="0" max="365" step="1" value="5" required>
+            <span class="field-error" data-error-for="lead_time_days"></span>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-supplier">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="sup-submit-btn">Save Supplier</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Record / Edit Purchase -->
+  <div class="modal-backdrop" id="modal-purchase" role="dialog" aria-modal="true" aria-labelledby="modal-purchase-title" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-purchase-title">Record Purchase</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-purchase" aria-label="Close">&times;</button>
+      </div>
+      <form id="form-purchase" class="modal-form" novalidate>
+        <input type="hidden" id="po-id">
+        <div class="form-alert" id="po-form-error" role="alert" hidden></div>
+
+        <div class="form-grid-2">
+          <div class="form-field">
+            <label for="po-number">PO Number</label>
+            <input type="text" id="po-number" name="po_number" class="input tabular-nums" placeholder="PO-2026-0109" required>
+            <span class="field-error" data-error-for="po_number"></span>
+          </div>
+          <div class="form-field">
+            <label for="po-date">Purchase Date</label>
+            <input type="date" id="po-date" name="purchase_date" class="input tabular-nums" required>
+            <span class="field-error" data-error-for="purchase_date"></span>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="po-product">Product</label>
+          <select id="po-product" name="product_id" class="select" required></select>
+          <span class="field-error" data-error-for="product_id"></span>
+        </div>
+
+        <div class="form-field">
+          <label for="po-supplier">Supplier</label>
+          <select id="po-supplier" name="supplier_id" class="select" required></select>
+          <span class="field-error" data-error-for="supplier_id"></span>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-field">
+            <label for="po-qty">Quantity</label>
+            <input type="number" id="po-qty" name="quantity" class="input tabular-nums" min="1" step="1" value="10" required>
+            <span class="field-error" data-error-for="quantity"></span>
+          </div>
+          <div class="form-field">
+            <label for="po-cost">Unit Cost ($)</label>
+            <input type="number" id="po-cost" name="unit_cost" class="input tabular-nums" min="0" step="0.01" value="0.00" required>
+            <span class="field-error" data-error-for="unit_cost"></span>
+          </div>
+          <div class="form-field">
+            <label>Computed Total</label>
+            <div class="computed-total tabular-nums" id="po-total-preview">$0.00</div>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="po-notes">Notes (optional)</label>
+          <textarea id="po-notes" name="notes" class="textarea" rows="2" placeholder="Vendor reference or shipment note"></textarea>
+          <span class="field-error" data-error-for="notes"></span>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-purchase">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="po-submit-btn">Record Purchase</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Delete Confirmation -->
+  <div class="modal-backdrop" id="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="modal-confirm-title" hidden>
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-confirm-title">Confirm deletion</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-confirm" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body-pad">
+        <div class="form-alert" id="confirm-error" role="alert" hidden></div>
+        <p class="confirm-copy" id="confirm-message"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-confirm">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btn-confirm-delete">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1101 @@
+% ============================================================================
+% STOCX: INVENTORY MANAGEMENT SYSTEM
+% Project Report - BMS Institute of Technology and Management (1BCSK307)
+% Author: Ronit Kapar (1BY25CS253)
+% Guide: Dr. Vinutha K, Associate Professor, Dept. of CSE
+% Compile with: pdflatex -interaction=nonstopmode report.tex (twice for TOC)
+% ============================================================================
+
+\documentclass[12pt,a4paper]{report}
+
+% --- Core Encoding, Layout & Typography ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[left=1.25in,right=1in,top=1in,bottom=1in]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{mathptmx}
+\usepackage{courier}
+\usepackage{microtype}
+
+% --- Graphics, Tables & Floating Environments ---
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{pdflscape}
+\usepackage{float}
+\usepackage{enumitem}
+
+% --- Colors & Code Listings ---
+\usepackage[table]{xcolor}
+\definecolor{stocxInk}{HTML}{0F172A}
+\definecolor{stocxSlate}{HTML}{475569}
+\definecolor{stocxMuted}{HTML}{64748B}
+\definecolor{stocxBorder}{HTML}{CBD5E1}
+\definecolor{stocxBg}{HTML}{F8FAFC}
+\definecolor{codeKeyword}{HTML}{0F4C81}
+\definecolor{codeString}{HTML}{15803D}
+\definecolor{codeComment}{HTML}{64748B}
+
+\usepackage{listings}
+\lstdefinestyle{stocxCode}{
+  backgroundcolor=\color{stocxBg},
+  basicstyle=\ttfamily\footnotesize\color{stocxInk},
+  keywordstyle=\bfseries\color{codeKeyword},
+  stringstyle=\color{codeString},
+  commentstyle=\itshape\color{codeComment},
+  numberstyle=\tiny\color{stocxMuted},
+  numbers=left,
+  numbersep=8pt,
+  frame=single,
+  rulecolor=\color{stocxBorder},
+  breaklines=true,
+  breakatwhitespace=false,
+  showstringspaces=false,
+  tabsize=2,
+  captionpos=b,
+  aboveskip=10pt,
+  belowskip=10pt
+}
+\lstset{style=stocxCode}
+
+% --- TikZ Diagrams ---
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, calc}
+
+% --- Headers, Footers & Chapter Titles ---
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+
+\titleformat{\chapter}[display]
+  {\normalfont\Large\bfseries\color{stocxInk}}
+  {\chaptertitlename\ \thechapter}{10pt}{\LARGE}
+\titlespacing*{\chapter}{0pt}{-10pt}{18pt}
+
+\titleformat{\section}
+  {\normalfont\large\bfseries\color{stocxInk}}
+  {\thesection}{0.8em}{}
+\titleformat{\subsection}
+  {\normalfont\normalsize\bfseries\color{stocxSlate}}
+  {\thesubsection}{0.8em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{stocxMuted}{STOCX: Inventory Management System}}
+\fancyhead[R]{\small\textcolor{stocxMuted}{1BCSK307}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\small\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+% --- Hyperlinks (loaded last) ---
+\usepackage[
+  colorlinks=true,
+  linkcolor=stocxInk,
+  citecolor=codeKeyword,
+  urlcolor=codeKeyword,
+  pdftitle={STOCX: Inventory Management System},
+  pdfauthor={Ronit Kapar}
+]{hyperref}
+
+% Helper for placeholder screenshots when PNGs are not yet captured
+\newcommand{\screenshotbox}[3]{%
+  \begin{figure}[H]
+    \centering
+    \IfFileExists{docs/screenshots/#1}{%
+      \includegraphics[width=0.94\textwidth]{docs/screenshots/#1}%
+    }{%
+      \IfFileExists{screenshots/#1}{%
+        \includegraphics[width=0.94\textwidth]{screenshots/#1}%
+      }{%
+        \fbox{\parbox[c][5.2cm]{0.9\textwidth}{\centering\small\textcolor{stocxSlate}{%
+          \textbf{Screenshot Placeholder:} \texttt{docs/screenshots/#1}\\[6pt]
+          #2\\[6pt]
+          \scriptsize Start server via \texttt{uvicorn backend.main:app --reload} and save capture as \texttt{docs/screenshots/#1}.%
+        }}}%
+      }%
+    }%
+    \caption{#3}
+    \label{fig:#1}
+  \end{figure}
+}
+
+\begin{document}
+
+% ============================================================================
+% PAGE 1: COVER / TITLE PAGE
+% ============================================================================
+\begin{titlepage}
+  \thispagestyle{empty}
+  \begin{center}
+    {\large\bfseries BMS INSTITUTE OF TECHNOLOGY AND MANAGEMENT}\\[4pt]
+    {\small Autonomous Institute under VTU, Belagavi, Karnataka - 590 018}\\
+    {\small Yelahanka, Bengaluru, Karnataka - 560 119}\\[18pt]
+
+    \IfFileExists{bmsit_logo.png}{\includegraphics[width=3.2cm]{bmsit_logo.png}}{\fbox{\parbox[c][2.5cm]{3.2cm}{\centering BMSIT\&M\\Logo}}}\\[18pt]
+
+    {\normalsize\bfseries AI ASSISTED SOFTWARE DEVELOPMENT (1BCSK307)}\\[10pt]
+    {\normalsize On}\\[10pt]
+    {\Large\bfseries ``STOCX: INVENTORY MANAGEMENT SYSTEM''}\\[18pt]
+
+    {\normalsize\bfseries BACHELOR OF ENGINEERING}\\
+    {\normalsize in}\\
+    {\normalsize\bfseries COMPUTER SCIENCE AND ENGINEERING}\\[18pt]
+
+    {\normalsize by}\\[8pt]
+    {\normalsize\bfseries Ronit Kapar \quad|\quad 1BY25CS253}\\[18pt]
+
+    {\normalsize Under the Guidance of}\\[8pt]
+    {\normalsize\bfseries Dr. Vinutha K}\\
+    {\small Associate Professor}\\[24pt]
+
+    {\normalsize\bfseries DEPARTMENT OF COMPUTER SCIENCE AND ENGINEERING}\\
+    {\small Avalahalli, Yelahanka, Bengaluru, Karnataka - 560119}\\
+    {\normalsize\bfseries 2026-27}
+  \end{center}
+\end{titlepage}
+
+% ============================================================================
+% PAGE 2: RUBRICS OF EVALUATION
+% ============================================================================
+\begin{landscape}
+\thispagestyle{empty}
+\begin{center}
+  {\large\bfseries RUBRICS OF EVALUATION}\\[10pt]
+\end{center}
+\renewcommand{\arraystretch}{1.28}
+{\scriptsize
+\begin{tabularx}{\linewidth}{|c|>{\raggedright\arraybackslash}p{2.6cm}|*{5}{>{\raggedright\arraybackslash}X|}|c|}
+  \hline
+  \textbf{Sl. No.} &
+  \textbf{Evaluation Criteria} &
+  \textbf{Superior (5)} &
+  \textbf{Good (4)} &
+  \textbf{Fair (3)} &
+  \textbf{Needs Improvement (2--1)} &
+  \textbf{Unacceptable (0)} &
+  \textbf{Marks} \\
+  \hline
+  1 &
+  \textbf{Frontend Design and Implementation} &
+  Attractive, responsive, user-friendly interface with excellent layout, navigation and design consistency. &
+  Good interface with proper layout and navigation; minor design issues. &
+  Basic interface with acceptable layout but limited responsiveness or consistency. &
+  Poor layout, inconsistent design and limited functionality. &
+  Frontend not implemented or non-functional. &
+  \textbf{15} \\
+  \hline
+  2 &
+  \textbf{Backend Implementation} &
+  Well-structured, modular backend with proper business logic, error handling and efficient implementation. &
+  Backend works correctly with minor structural or implementation issues. &
+  Basic backend functionality implemented with limited error handling. &
+  Incomplete backend with major logical or implementation issues. &
+  Backend not implemented. &
+  \textbf{15} \\
+  \hline
+  3 &
+  \textbf{Database Design and Connectivity} &
+  Well-designed database with appropriate tables, relationships, constraints and reliable connectivity. &
+  Proper database design and connectivity with minor issues. &
+  Basic database design and connectivity with limited relationships or constraints. &
+  Poor database design or unreliable connectivity. &
+  Database not implemented or connected. &
+  \textbf{15} \\
+  \hline
+  4 &
+  \textbf{REST API Development} &
+  Complete REST APIs with appropriate HTTP methods, status codes, routing, error handling and response formats. &
+  APIs implemented correctly with minor issues in status codes or error handling. &
+  Basic APIs implemented with limited functionality or inconsistent responses. &
+  Incomplete APIs with major errors or improper HTTP methods. &
+  REST APIs not implemented. &
+  \textbf{20} \\
+  \hline
+  5 &
+  \textbf{Frontend--Backend API Integration} &
+  Seamless integration with correct API communication, data handling and dynamic updates. &
+  Integration works with minor communication or data-handling issues. &
+  Basic integration achieved but some features do not work consistently. &
+  Limited integration with frequent API communication errors. &
+  Frontend and backend are not integrated. &
+  \textbf{15} \\
+  \hline
+  6 &
+  \textbf{CRUD Operations and Validation} &
+  All CRUD operations work correctly with comprehensive input validation and error handling. &
+  All CRUD operations work with minor validation issues. &
+  Most CRUD operations work with basic validation. &
+  Some CRUD operations are incomplete or validation is inadequate. &
+  CRUD operations are not implemented. &
+  \textbf{10} \\
+  \hline
+  7 &
+  \textbf{Testing, Demonstration and Documentation} &
+  Thorough testing, successful demonstration and complete, well-organized documentation. &
+  Good testing and demonstration with adequate documentation. &
+  Basic testing and demonstration with limited documentation. &
+  Inadequate testing, incomplete demonstration or poor documentation. &
+  No testing, demonstration or documentation. &
+  \textbf{10} \\
+  \hline
+  \multicolumn{7}{|r|}{\textbf{Total}} & \textbf{100} \\
+  \hline
+\end{tabularx}
+}
+\end{landscape}
+
+% ============================================================================
+% PAGE 3: EVALUATION SHEET
+% ============================================================================
+\clearpage
+\thispagestyle{empty}
+\begin{center}
+  {\large\bfseries EVALUATION SHEET}\\[18pt]
+\end{center}
+
+\noindent\textbf{Student Name:} Ronit Kapar \hfill \textbf{USN:} 1BY25CS253\\[18pt]
+
+\renewcommand{\arraystretch}{1.6}
+\begin{tabularx}{\textwidth}{|c|X|c|}
+  \hline
+  \textbf{Sl. No.} & \textbf{Evaluation Criteria} & \textbf{Marks} \\
+  \hline
+  1 & Frontend Design and Implementation (15) & \hspace{2.5cm} \\
+  \hline
+  2 & Backend Implementation (15) & \\
+  \hline
+  3 & Database Design and Connectivity (15) & \\
+  \hline
+  4 & REST API Development (20) & \\
+  \hline
+  5 & Frontend--Backend API Integration (15) & \\
+  \hline
+  6 & CRUD Operations and Validation (10) & \\
+  \hline
+  7 & Testing, Demonstration and Documentation (10) & \\
+  \hline
+  \multicolumn{2}{|r|}{\textbf{Total (100)}} & \\
+  \hline
+\end{tabularx}
+
+\vfill
+\noindent
+\begin{tabularx}{\textwidth}{X X}
+  \rule{5.5cm}{0.4pt} & \hspace{1.5cm}\rule{5.5cm}{0.4pt} \\
+  \textbf{Signature of the Guide} & \hspace{1.5cm}\textbf{Signature of the Guide} \\
+\end{tabularx}
+\vspace{1cm}
+
+% ============================================================================
+% FRONT MATTER LISTS (ROMAN NUMERALS)
+% ============================================================================
+\clearpage
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+
+% ============================================================================
+% MAIN BODY (ARABIC NUMERALS)
+% ============================================================================
+\clearpage
+\pagenumbering{arabic}
+
+% ----------------------------------------------------------------------------
+% CHAPTER 1: INTRODUCTION
+% ----------------------------------------------------------------------------
+\chapter{Introduction}
+
+\section{Introduction to the Project}
+The \textbf{STOCX Inventory Management System} is a full-stack web application engineered to manage physical warehouse stock, supplier directories, transactional purchase orders, spatial warehouse racking, and real-time procurement analytics. Built with a Python \textbf{FastAPI} backend, a normalized \textbf{SQLite} relational database, and a responsive \textbf{Vanilla HTML/CSS/JavaScript} frontend, STOCX unifies operational inventory control with interactive 3D visualization (\textbf{Three.js r186}) and statistical charting (\textbf{Chart.js v4}).
+
+Unlike static spreadsheet-based trackers, STOCX enforces strict relational integrity (\texttt{PRAGMA foreign\_keys = ON}) and executes all stock-mutating operations inside explicit \texttt{BEGIN IMMEDIATE} SQLite transactions. The system serves both a scroll-driven product landing page at \texttt{/} (\texttt{frontend/landing.html}) and an authenticated operations workspace at \texttt{/app} (\texttt{frontend/index.html}) protected by PBKDF2-HMAC-SHA256 password hashing and \texttt{HttpOnly} session cookies.
+
+\section{Problem Statement}
+Small and mid-scale industrial warehouses frequently rely on disconnected spreadsheets or legacy forms to track Stock Keeping Units (SKUs), vendor lead times, and purchase orders. This fragmented workflow creates three critical operational failures:
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Non-transactional stock drift:} Recording or editing a purchase order without atomically updating SKU stock levels leads to phantom inventory, negative stock balances, and missing audit trails.
+  \item \textbf{Poor spatial visibility:} Tabular lists of bay codes (such as \texttt{A-01} or \texttt{B-04}) do not convey physical rack utilization or highlight low-stock bays at a glance.
+  \item \textbf{Delayed procurement decisions:} Without live SQL-backed aggregations of inventory valuation, supplier spend, and fill-percentage coverage, operations managers cannot quickly identify critical SKUs requiring restock.
+\end{enumerate}
+
+\section{Motivation}
+Modern warehouse operations require an interface that is simultaneously rigorous at the database layer and intuitive at the presentation layer. The motivation behind STOCX is to demonstrate how AI-assisted software engineering can accelerate the construction of a production-grade, full-stack system—combining RESTful API design, transactional SQLite safety, client- and server-side validation, 3D WebGL spatial mapping, and automated \texttt{pytest} verification—while maintaining clean, maintainable, dependency-light code.
+
+\section{Objectives}
+The primary objectives of the STOCX Inventory Management System are:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{RESTful CRUD Architecture:} Implement complete Create, Read, Update, and Delete endpoints for Products, Suppliers, and Purchase Records with semantic HTTP status codes (\texttt{200}, \texttt{201}, \texttt{400}, \texttt{401}, \texttt{404}, \texttt{409}, \texttt{422}).
+  \item \textbf{Transactional SQLite Integrity:} Guarantee that creating, updating, reassigning, or deleting a purchase record atomically reconciles \texttt{products.stock\_qty} and appends an immutable audit row to \texttt{stock\_history}, rolling back on any negative-stock violation.
+  \item \textbf{Dual-Layer Input Validation:} Enforce strict field constraints using \textbf{Pydantic v2} models on the backend and matching inline form validation on the frontend.
+  \item \textbf{Interactive 3D Warehouse Mapping:} Render a Three.js r186 racking scene mapping every product's \texttt{bay\_code} and \texttt{shelf\_level} to color-coded 3D crates with raycasted picking and bidirectional table synchronization.
+  \item \textbf{Statistical Analytics \& Security:} Provide a Chart.js v4 \textbf{Graph View} driven by live SQL aggregations (\texttt{GET /api/analytics}) and secure workspace access via PBKDF2-HMAC-SHA256 authentication.
+\end{itemize}
+
+\section{Scope of the Project}
+STOCX covers end-to-end single-warehouse inventory operations:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Authentication \& Landing Experience:} Public scroll-driven landing page (\texttt{/}) with live summary metrics, interactive 3D hero choreography, and cookie-backed Sign In / Create Account modal.
+  \item \textbf{Inventory Ledger:} Paginated, searchable, and filterable product table with status badges (\texttt{in\_stock}, \texttt{low\_stock}, \texttt{out\_of\_stock}), inline stock progress bars, one-click restock, and CSV export.
+  \item \textbf{Supplier \& Purchase Order Management:} Full supplier directory with lead-time tracking and foreign-key delete protection (\texttt{409 Conflict}), plus transactional purchase order management.
+  \item \textbf{3D Warehouse \& Graph Views:} Compact and full-screen 3D inspector sharing a single WebGL canvas, alongside a 4-chart analytical dashboard with PNG export.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+% CHAPTER 2: REQUIREMENT ANALYSIS
+% ----------------------------------------------------------------------------
+\chapter{Requirement Analysis}
+
+\section{Functional Requirements}
+Table~\ref{tab:functional-reqs} summarizes the core functional requirements implemented across the STOCX backend and frontend modules.
+
+\begin{table}[H]
+  \centering
+  \caption{Functional Requirements of STOCX}
+  \label{tab:functional-reqs}
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabularx}{\textwidth}{|l|l|X|}
+    \hline
+    \textbf{Req. ID} & \textbf{Module} & \textbf{Functional Description} \\
+    \hline
+    FR-01 & Auth \& Landing & Authenticate users via \texttt{POST /api/auth/login}, register new accounts via \texttt{POST /api/auth/register}, verify sessions via \texttt{GET /api/auth/me}, and guard \texttt{/app}. \\
+    \hline
+    FR-02 & Products CRUD & Create, read, update, and delete SKUs with bay code (\texttt{A-01}..), shelf level (\texttt{1--3}), minimum threshold, target stock, and unit cost. \\
+    \hline
+    FR-03 & Suppliers CRUD & Manage supplier name, email, phone, and lead time (\texttt{0--365} days), blocking deletion (\texttt{409}) if linked to products or purchase orders. \\
+    \hline
+    FR-04 & Purchase Orders & Record, edit, reassign, and reverse purchase orders inside atomic SQLite transactions that update \texttt{stock\_qty} and \texttt{stock\_history}. \\
+    \hline
+    FR-05 & Search \& Filter & Filter products by search query, category, supplier, and stock status with server-side pagination (\texttt{page}, \texttt{limit}). \\
+    \hline
+    FR-06 & One-Click Restock & Trigger pre-filled Purchase Order creation from low-stock inventory rows or Graph View coverage bars. \\
+    \hline
+    FR-07 & CSV Export & Export the filtered inventory dataset to a client-generated CSV file from the Inventory toolbar. \\
+    \hline
+    FR-08 & 3D Warehouse View & Visualize bays and shelf levels in Three.js with orbit controls, raycast hover/click tooltips, and compact/full-screen reparenting. \\
+    \hline
+    FR-09 & Graph View & Display live SQL-aggregated KPIs, 4 Chart.js charts (with PNG export), and critical stock coverage bars filtered by date range and category. \\
+    \hline
+  \end{tabularx}
+\end{table}
+
+\section{Non-Functional Requirements}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Data Integrity \& Concurrency:} Every SQLite connection enables \texttt{PRAGMA foreign\_keys = ON}, \texttt{PRAGMA journal\_mode = WAL}, and \texttt{PRAGMA busy\_timeout = 5000}. Write operations execute inside \texttt{BEGIN IMMEDIATE} transactions with automatic \texttt{ROLLBACK} on failure.
+  \item \textbf{Security:} Passwords are salted with 16 random bytes (\texttt{secrets.token\_hex(16)}) and hashed using 100,000 iterations of PBKDF2-HMAC-SHA256, verified with constant-time \texttt{hmac.compare\_digest}. Sessions use 32-byte URL-safe tokens stored in \texttt{HttpOnly}, \texttt{SameSite=Lax} cookies with 7-day UTC expiration.
+  \item \textbf{Rendering Performance:} The Three.js scene merges static rack steel, beams, and pallets via \texttt{BufferGeometryUtils.mergeGeometries}, shares unit crate geometries, pre-allocates scratch math vectors, and pauses \texttt{requestAnimationFrame} when hidden or off-screen.
+  \item \textbf{Responsive Usability:} Layouts adapt cleanly across desktop and mobile viewports with a minimum 13px body type scale (\texttt{0.8125rem}) and \texttt{prefers-reduced-motion} support.
+\end{itemize}
+
+\section{User Requirements}
+The primary persona is an \textbf{Operations Manager} or \textbf{Warehouse Lead} who needs to:
+\begin{enumerate}[leftmargin=*]
+  \item Sign in securely and immediately view total products, low-stock alerts, active suppliers, and cumulative purchase spend.
+  \item Locate specific SKUs by bay code, category, or supplier, inspect their stock history, and adjust quantities or restock with minimal clicks.
+  \item Visually inspect warehouse bay fill levels in 3D and export procurement charts for management reporting.
+\end{enumerate}
+
+\section{Technology \& Hardware/Software Requirements}
+Table~\ref{tab:tech-reqs} lists the exact software stack verified in \texttt{requirements.txt} and the project source files.
+
+\begin{table}[H]
+  \centering
+  \caption{Software and Hardware Requirements}
+  \label{tab:tech-reqs}
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabularx}{\textwidth}{|l|l|X|}
+    \hline
+    \textbf{Category} & \textbf{Component / Version} & \textbf{Purpose in STOCX} \\
+    \hline
+    Runtime & Python 3.13+ & Executes FastAPI backend, SQLite driver, and Pytest suite. \\
+    \hline
+    Backend Framework & \texttt{fastapi>=0.115.0} & REST API routing, dependency lifecycle, static file serving, OpenAPI docs. \\
+    \hline
+    ASGI Server & \texttt{uvicorn>=0.32.0} & Serves \texttt{backend.main:app} locally and in development. \\
+    \hline
+    Validation & \texttt{pydantic>=2.10.0} & Strict request/response schema validation (Pydantic v2). \\
+    \hline
+    Database & SQLite 3 (stdlib \texttt{sqlite3}) & Relational persistence across 6 normalized tables in WAL mode. \\
+    \hline
+    3D Graphics & Three.js \texttt{r186} (CDN ESM) & Interactive 3D warehouse racking, raycasting, and hero choreography. \\
+    \hline
+    2D Charting & Chart.js \texttt{4.4.7} (CDN UMD) & Line, doughnut, vertical bar, and horizontal bar analytics charts. \\
+    \hline
+    Testing & \texttt{pytest>=8.3.0}, \texttt{httpx>=0.28.0} & Automated API, transaction, analytics, and auth test suite. \\
+    \hline
+    Hardware & Modern CPU, WebGL2 Browser & Minimum 4 GB RAM; any modern Chromium/Firefox/Safari browser. \\
+    \hline
+  \end{tabularx}
+\end{table}
+
+% ----------------------------------------------------------------------------
+% CHAPTER 3: AI-ASSISTED DEVELOPMENT APPROACH
+% ----------------------------------------------------------------------------
+\chapter{AI-Assisted Development Approach}
+
+\section{AI Tools Used}
+STOCX was developed using an AI-assisted engineering workflow powered by:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Google Gemini \& Antigravity (\texttt{agy}) CLI:} Used as the primary coding and architectural orchestrator to plan modules, generate backend/frontend code, and run automated \texttt{pytest} verification loops.
+  \item \textbf{Domain-Specific Agent Skills:} Specialized skill packs guided best practices for Three.js r186 (\texttt{threejs-fundamentals}, \texttt{threejs-materials}, \texttt{threejs-lighting}, \texttt{threejs-interaction}, \texttt{threejs-performance}), UI/UX design (\texttt{gemini-frontend-design}), and scroll-driven storytelling (\texttt{scrolltide-ai-studio}).
+\end{itemize}
+
+\section{Purpose of Using AI}
+AI assistance was applied across four distinct phases of the software lifecycle:
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Architectural Planning:} Designing the 6-table normalized SQLite schema, transactional purchase-to-stock rules, and REST endpoint contracts before writing implementation code.
+  \item \textbf{Modular Code Generation:} Scaffolding \texttt{backend/database.py}, \texttt{backend/models.py}, \texttt{backend/main.py}, and the ES-module frontend (\texttt{api.js}, \texttt{app.js}, \texttt{scene3d.js}, \texttt{charts.js}).
+  \item \textbf{3D \& Data Visualization:} Implementing Three.js r186 PBR lighting, \texttt{BufferGeometryUtils.mergeGeometries}, layer-filtered raycasting, and Chart.js v4 custom plugins.
+  \item \textbf{Automated Test Synthesis:} Authoring 15 comprehensive \texttt{pytest} integration tests covering CRUD, foreign-key conflicts, negative-stock rollbacks, analytics accuracy, and session expiration.
+\end{enumerate}
+
+\section{Prompts Given \& Iteration Strategy}
+Development progressed through structured, verifiable prompts:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Iteration 1 (Core Backend \& 3D Workspace):} Prompted the agent to build a FastAPI + SQLite inventory system with atomic purchase order transactions, a clean enterprise light UI (\texttt{\#F8FAFC} canvas, \texttt{\#FFFFFF} cards, \texttt{\#0F172A} ink), and a Three.js 3D warehouse rack visualizer with bidirectional table selection.
+  \item \textbf{Iteration 2 (Graph View Analytics):} Prompted the addition of \texttt{GET /api/analytics} using pure SQL aggregations (including CTEs to prevent Cartesian fan-out) and a \textbf{Graph View} tab using Chart.js v4 with date-range filters, category filtering, PNG export, and one-click restock.
+  \item \textbf{Iteration 3 (Landing Page \& Session Auth):} Prompted the creation of a scroll-driven landing page at \texttt{/} with a pinned 3D hero choreography, self-drawing SVG supply chain timeline, horizontal capability reel, and PBKDF2-HMAC-SHA256 + \texttt{HttpOnly} cookie authentication protecting \texttt{/app}.
+\end{itemize}
+
+\section{AI-Generated Suggestions \& Critical Evaluation}
+Every AI-generated suggestion was critically evaluated against engineering standards:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Rejecting ``AI-Slop'' UI Widgets:} Initial UI concepts often include decorative ``Live API Log'' consoles or fake telemetry tickers. These were explicitly rejected in favor of a clean, high-signal enterprise layout focused on KPIs, actionable tables, and real 3D bay inspection.
+  \item \textbf{Modernizing Three.js APIs:} Rather than accepting deprecated \texttt{THREE.Clock} or \texttt{PCFSoftShadowMap} patterns, the implementation was audited to use Three.js r186's \texttt{THREE.Timer} and \texttt{THREE.PCFShadowMap} alongside explicit \texttt{.dispose()} cleanup.
+  \item \textbf{Preventing SQLite Fan-Out \& Negative Stock:} In \texttt{query\_analytics()}, joining \texttt{suppliers} directly to both \texttt{products} and \texttt{purchase\_records} would multiply row counts. The query was refined to use separate CTEs (\texttt{prod\_counts} and \texttt{purchase\_agg}). Similarly, \texttt{PUT} and \texttt{DELETE} on purchase records were hardened to validate non-negative stock before mutating rows inside \texttt{BEGIN IMMEDIATE}.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+% CHAPTER 4: SYSTEM DESIGN AND ARCHITECTURE
+% ----------------------------------------------------------------------------
+\chapter{System Design and Architecture}
+
+\section{System Architecture}
+STOCX follows a clean three-tier client--server architecture served from a single FastAPI process. The browser client loads either the public landing experience (\texttt{/}) or the authenticated workspace (\texttt{/app}), communicating exclusively via JSON over HTTP with cookie-backed session credentials. Figure~\ref{fig:system-arch} illustrates the complete multi-tier architecture.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+    node distance=0.8cm and 0.9cm,
+    box/.style={rectangle, rounded corners=4pt, draw=stocxInk, fill=stocxBg, text width=3.4cm, minimum height=1.1cm, align=center, font=\footnotesize},
+    layer/.style={rectangle, rounded corners=6pt, draw=stocxBorder, dashed, inner sep=10pt},
+    arr/.style={-{Stealth[length=2.5mm]}, thick, color=stocxInk},
+    darr/.style={{Stealth[length=2.5mm]}-{Stealth[length=2.5mm]}, thick, color=stocxInk}
+  ]
+    % Tier 1: Frontend
+    \node[box] (landing) {\textbf{Landing \& Auth}\\ \scriptsize\texttt{landing.html}, \texttt{landing.js}\\Scroll 3D Hero \& Modal};
+    \node[box, right=of landing] (dash) {\textbf{Workspace UI}\\ \scriptsize\texttt{index.html}, \texttt{app.js}\\Tables, Modals, CSV};
+    \node[box, right=of dash] (vis) {\textbf{3D \& Analytics}\\ \scriptsize\texttt{scene3d.js} (Three.js)\\\texttt{charts.js} (Chart.js v4)};
+
+    \node[layer, fit=(landing)(dash)(vis), label={[font=\small\bfseries, color=stocxInk]above:Presentation Layer (Vanilla HTML/CSS/ES Modules)}] (tier1) {};
+
+    % Tier 2: Backend
+    \node[box, below=1.6cm of landing] (auth) {\textbf{Auth \& Sessions}\\ \scriptsize\texttt{auth.py}\\PBKDF2-HMAC-SHA256};
+    \node[box, below=1.6cm of dash] (api) {\textbf{FastAPI REST Router}\\ \scriptsize\texttt{main.py}\\CRUD, Filters, Static};
+    \node[box, below=1.6cm of vis] (pyd) {\textbf{Pydantic v2 Layer}\\ \scriptsize\texttt{models.py}\\Strict Schema Validation};
+
+    \node[layer, fit=(auth)(api)(pyd), label={[font=\small\bfseries, color=stocxInk]above:Application Layer (Python FastAPI + Uvicorn)}] (tier2) {};
+
+    % Tier 3: Database
+    \node[box, below=1.6cm of api, text width=8.6cm] (db) {\textbf{SQLite Relational Engine (\texttt{database.py} / \texttt{inventory.db})}\\ \scriptsize\texttt{PRAGMA foreign\_keys=ON}, WAL Mode, \texttt{BEGIN IMMEDIATE} Transactions, SQL CTE Analytics};
+
+    \node[layer, fit=(db), label={[font=\small\bfseries, color=stocxInk]above:Data Persistence Layer}] (tier3) {};
+
+    % Arrows
+    \draw[darr] (landing.south) -- (auth.north);
+    \draw[darr] (dash.south) -- node[right, font=\scriptsize]{\texttt{api.js} JSON} (api.north);
+    \draw[darr] (vis.south) -- (pyd.north);
+    \draw[arr] (api.east) -- (pyd.west);
+    \draw[arr] (api.west) -- (auth.east);
+    \draw[darr] (api.south) -- (db.north);
+    \draw[darr] (auth.south) |- (db.west);
+  \end{tikzpicture}
+  \caption{STOCX Three-Tier System Architecture}
+  \label{fig:system-arch}
+\end{figure}
+
+\section{Frontend Design}
+The frontend uses zero build tools or heavy frameworks, relying on native ES modules and a unified enterprise light design system defined in \texttt{frontend/css/styles.css} and \texttt{frontend/css/landing.css}:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Design Tokens:} Canvas background \texttt{\#F8FAFC}, elevated card surfaces \texttt{\#FFFFFF}, hairline borders \texttt{\#E2E8F0}, primary ink \texttt{\#0F172A}, and semantic status palettes for \texttt{in\_stock} (\texttt{\#10B981} / \texttt{\#DCFCE7}), \texttt{low\_stock} (\texttt{\#F59E0B} / \texttt{\#FEF3C7}), and \texttt{out\_of\_stock} (\texttt{\#EF4444} / \texttt{\#FEE2E2}).
+  \item \textbf{Module Separation:} \texttt{api.js} centralizes \texttt{fetch} calls and FastAPI error parsing; \texttt{auth.js} manages session checks and route guarding; \texttt{scene3d.js} encapsulates the WebGL warehouse stage; \texttt{charts.js} manages Chart.js instances; and \texttt{app.js} coordinates state, DOM rendering, modals, and CSV export.
+  \item \textbf{Single-WebGL Reparenting:} Rather than creating two WebGL contexts for the compact Inventory sidebar and the full-screen Warehouse 3D tab, \texttt{WarehouseScene3D.mountTo(containerEl)} reparents the single \texttt{\#warehouse-stage} DOM node cleanly across tabs.
+\end{itemize}
+
+\section{Backend Design}
+The FastAPI application (\texttt{backend/main.py}) initializes the SQLite schema and idempotent seed data inside its \texttt{@asynccontextmanager} \texttt{lifespan} hook. Every request body is validated by Pydantic v2 schemas in \texttt{backend/models.py} before entering database transactions. Unknown \texttt{/api/*} routes are explicitly caught by \texttt{@app.api\_route("/api/\{rest:path\}")} to return structured JSON \texttt{404} responses rather than HTML fallbacks.
+
+\section{Database Schema \& ER Diagram}
+All six tables in \texttt{backend/database.py} enforce \texttt{PRAGMA foreign\_keys = ON} and \texttt{CHECK} constraints:
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{\texttt{suppliers}}: \texttt{id} (PK), \texttt{name} (UNIQUE), \texttt{contact\_email}, \texttt{phone}, \texttt{lead\_time\_days} ($\ge 0$), \texttt{created\_at}.
+  \item \textbf{\texttt{products}}: \texttt{id} (PK), \texttt{sku} (UNIQUE), \texttt{name}, \texttt{category}, \texttt{supplier\_id} (FK $\rightarrow$ \texttt{suppliers.id} \texttt{ON DELETE RESTRICT}), \texttt{stock\_qty} ($\ge 0$), \texttt{min\_threshold} ($\ge 0$), \texttt{target\_stock} ($> 0$), \texttt{unit\_cost} ($\ge 0$), \texttt{bay\_code}, \texttt{shelf\_level} ($1\text{--}3$), \texttt{updated\_at}.
+  \item \textbf{\texttt{purchase\_records}}: \texttt{id} (PK), \texttt{po\_number} (UNIQUE), \texttt{product\_id} (FK \texttt{ON DELETE RESTRICT}), \texttt{supplier\_id} (FK \texttt{ON DELETE RESTRICT}), \texttt{quantity} ($> 0$), \texttt{unit\_cost} ($\ge 0$), \texttt{total\_cost} ($\ge 0$), \texttt{purchase\_date}, \texttt{notes}, \texttt{created\_at}.
+  \item \textbf{\texttt{stock\_history}}: \texttt{id} (PK), \texttt{product\_id} (FK \texttt{ON DELETE CASCADE}), \texttt{change\_amount}, \texttt{resulting\_qty}, \texttt{reason}, \texttt{created\_at}.
+  \item \textbf{\texttt{users}}: \texttt{id} (PK), \texttt{full\_name}, \texttt{email} (UNIQUE), \texttt{role}, \texttt{password\_hash}, \texttt{created\_at}.
+  \item \textbf{\texttt{sessions}}: \texttt{token} (PK), \texttt{user\_id} (FK \texttt{ON DELETE CASCADE}), \texttt{expires\_at}, \texttt{created\_at}.
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+    node distance=1.2cm and 1.3cm,
+    entity/.style={rectangle, draw=stocxInk, fill=stocxBg, rounded corners=3pt, text width=3.7cm, align=left, font=\scriptsize, inner sep=6pt},
+    rel/.style={-{Stealth[length=2.3mm]}, thick, color=stocxInk}
+  ]
+    \node[entity] (sup) {\textbf{suppliers}\\[2pt] \underline{id} (PK), name (UQ)\\ contact\_email, phone\\ lead\_time\_days, created\_at};
+    \node[entity, right=1.8cm of sup] (prod) {\textbf{products}\\[2pt] \underline{id} (PK), sku (UQ), name\\ category, supplier\_id (FK)\\ stock\_qty, min\_threshold\\ target\_stock, unit\_cost\\ bay\_code, shelf\_level};
+    \node[entity, below=1.4cm of sup] (po) {\textbf{purchase\_records}\\[2pt] \underline{id} (PK), po\_number (UQ)\\ product\_id (FK), supplier\_id (FK)\\ quantity, unit\_cost, total\_cost\\ purchase\_date, notes};
+    \node[entity, below=1.4cm of prod] (hist) {\textbf{stock\_history}\\[2pt] \underline{id} (PK), product\_id (FK)\\ change\_amount, resulting\_qty\\ reason, created\_at};
+
+    \node[entity, right=1.4cm of prod] (usr) {\textbf{users}\\[2pt] \underline{id} (PK), full\_name\\ email (UQ), role\\ password\_hash, created\_at};
+    \node[entity, below=1.4cm of usr] (ses) {\textbf{sessions}\\[2pt] \underline{token} (PK)\\ user\_id (FK)\\ expires\_at, created\_at};
+
+    \draw[rel] (sup.east) -- node[above, font=\tiny]{1 : N (RESTRICT)} (prod.west);
+    \draw[rel] (sup.south) -- node[left, font=\tiny]{1 : N (RESTRICT)} (po.north);
+    \draw[rel] (prod.south west) -- node[above, sloped, font=\tiny]{1 : N (RESTRICT)} (po.north east);
+    \draw[rel] (prod.south) -- node[right, font=\tiny]{1 : N (CASCADE)} (hist.north);
+    \draw[rel] (usr.south) -- node[right, font=\tiny]{1 : N (CASCADE)} (ses.north);
+  \end{tikzpicture}
+  \caption{Entity-Relationship (ER) Diagram of STOCX SQLite Schema}
+  \label{fig:er-diagram}
+\end{figure}
+
+\section{UML Diagrams \& Operational Workflow}
+Figure~\ref{fig:use-case} presents the Use Case diagram for the Operations Manager / Warehouse Lead actor, and Figure~\ref{fig:sequence-po} depicts the transactional sequence when recording a Purchase Order.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+    uc/.style={ellipse, draw=stocxInk, fill=stocxBg, text width=3.1cm, align=center, font=\scriptsize, minimum height=0.85cm},
+    sys/.style={rectangle, draw=stocxBorder, rounded corners=6pt, inner sep=12pt},
+    line/.style={-, thick, color=stocxSlate}
+  ]
+    % Actor stick figure
+    \node (actorHead) [circle, draw=stocxInk, thick, minimum size=0.45cm] at (0, 2.2) {};
+    \draw[thick, stocxInk] (0, 1.97) -- (0, 1.1);
+    \draw[thick, stocxInk] (-0.4, 1.65) -- (0.4, 1.65);
+    \draw[thick, stocxInk] (0, 1.1) -- (-0.35, 0.55);
+    \draw[thick, stocxInk] (0, 1.1) -- (0.35, 0.55);
+    \node[font=\footnotesize\bfseries] at (0, 0.2) {Operations Manager};
+
+    % Use cases
+    \node[uc] (u1) at (4.5, 4.0) {Sign In / Register Session};
+    \node[uc] (u2) at (4.5, 2.9) {Manage Products \& SKUs};
+    \node[uc] (u3) at (4.5, 1.8) {Manage Suppliers};
+    \node[uc] (u4) at (4.5, 0.7) {Record / Edit Purchase Orders};
+    \node[uc] (u5) at (9.0, 3.3) {Inspect 3D Warehouse Bays};
+    \node[uc] (u6) at (9.0, 1.9) {Analyze Graph View \& Export};
+    \node[uc] (u7) at (9.0, 0.5) {One-Click Restock \& CSV};
+
+    \node[sys, fit=(u1)(u4)(u5)(u7), label={[font=\small\bfseries]above:STOCX System Boundary}] {};
+
+    \draw[line] (0.5, 1.8) -- (u1.west);
+    \draw[line] (0.5, 1.7) -- (u2.west);
+    \draw[line] (0.5, 1.5) -- (u3.west);
+    \draw[line] (0.5, 1.3) -- (u4.west);
+    \draw[line] (u2.east) -- (u5.west);
+    \draw[line] (u4.east) -- (u6.west);
+    \draw[line] (u4.east) -- (u7.west);
+  \end{tikzpicture}
+  \caption{STOCX System Use Case Diagram}
+  \label{fig:use-case}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+    lifeline/.style={rectangle, draw=stocxInk, fill=stocxBg, font=\scriptsize\bfseries, minimum width=2.2cm, minimum height=0.65cm},
+    msg/.style={-{Stealth[length=2.2mm]}, thick, color=stocxInk, font=\scriptsize}
+  ]
+    \node[lifeline] (ui) at (0, 0) {Frontend (\texttt{app.js})};
+    \node[lifeline] (api) at (3.8, 0) {FastAPI (\texttt{main.py})};
+    \node[lifeline] (db) at (7.6, 0) {SQLite (\texttt{BEGIN IMM.})};
+    \node[lifeline] (s3d) at (11.4, 0) {3D \& Charts};
+
+    \draw[dashed, stocxMuted] (0, -0.35) -- (0, -5.6);
+    \draw[dashed, stocxMuted] (3.8, -0.35) -- (3.8, -5.6);
+    \draw[dashed, stocxMuted] (7.6, -0.35) -- (7.6, -5.6);
+    \draw[dashed, stocxMuted] (11.4, -0.35) -- (11.4, -5.6);
+
+    \draw[msg] (0, -1.0) -- node[above]{\texttt{POST /api/purchase-records}} (3.8, -1.0);
+    \draw[msg] (3.8, -1.7) -- node[above]{Pydantic v2 Validate} (3.8, -2.0) -- (7.6, -2.0);
+    \draw[msg] (7.6, -2.7) -- node[above]{Insert PO + Update \texttt{stock\_qty}} (7.6, -3.1);
+    \draw[msg] (7.6, -3.5) -- node[above]{Insert \texttt{stock\_history} + \texttt{COMMIT}} (3.8, -3.5);
+    \draw[msg] (3.8, -4.2) -- node[above]{\texttt{201 Created} (\texttt{PurchaseRecordOut})} (0, -4.2);
+    \draw[msg] (0, -4.9) -- node[above]{\texttt{syncProducts()} + \texttt{render()}} (11.4, -4.9);
+  \end{tikzpicture}
+  \caption{Purchase-Order-to-Stock Transactional Sequence Diagram}
+  \label{fig:sequence-po}
+\end{figure}
+
+\section{Technology Stack Summary}
+STOCX integrates Python 3.13, FastAPI, Pydantic v2, SQLite 3 (WAL mode), Vanilla ES Modules, Three.js r186, Chart.js 4.4.7, and Pytest + HTTPX into a cohesive, single-process deployment with zero external database servers or frontend build steps.
+
+% ----------------------------------------------------------------------------
+% CHAPTER 5: IMPLEMENTATION
+% ----------------------------------------------------------------------------
+\chapter{Implementation}
+
+\section{Database Connectivity \& Schema Initialization}
+Database access is centralized in \texttt{backend/database.py}. Every connection created by \texttt{get\_connection()} configures \texttt{sqlite3.Row} factory access, enables foreign key enforcement, activates Write-Ahead Logging (WAL), and sets a 5-second busy timeout. Two context managers separate read-only sessions (\texttt{db\_session()}) from atomic write transactions (\texttt{db\_transaction()}):
+
+\begin{lstlisting}[language=Python, caption={Explicit IMMEDIATE Transaction Manager in \texttt{backend/database.py}}]
+@contextmanager
+def db_transaction() -> Iterator[sqlite3.Connection]:
+    """Run a block inside an explicit IMMEDIATE SQLite transaction."""
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE;")
+        yield conn
+        conn.execute("COMMIT;")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK;")
+        raise
+    finally:
+        conn.close()
+\end{lstlisting}
+
+\section{Backend Implementation \& Pydantic Validation}
+All incoming JSON payloads are validated by Pydantic v2 models in \texttt{backend/models.py} before reaching SQLite. Key validation rules include:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Products:} \texttt{sku}, \texttt{name}, and \texttt{category} reject whitespace-only strings; \texttt{bay\_code} is normalized to uppercase and matched against \texttt{\^{}[A-Za-z0-9][A-Za-z0-9\textbackslash-\_]\{0,15\}\$}; \texttt{shelf\_level} is constrained to \texttt{1..3}; \texttt{target\_stock > 0}; \texttt{stock\_qty >= 0}; and \texttt{unit\_cost} is rounded to 2 decimal places.
+  \item \textbf{Purchase Records:} \texttt{quantity > 0}, \texttt{unit\_cost >= 0.0}, and \texttt{purchase\_date} is parsed with \texttt{date.fromisoformat()}.
+  \item \textbf{Partial Updates:} \texttt{SupplierUpdate}, \texttt{ProductUpdate}, and \texttt{PurchaseRecordUpdate} use a \texttt{@model\_validator(mode="before")} helper (\texttt{\_reject\_explicit\_nulls}) to prevent callers from passing \texttt{null} for required columns.
+  \item \textbf{Authentication (\texttt{backend/auth.py}):} \texttt{hash\_password()} generates a 16-byte random hex salt and computes a 100,000-iteration PBKDF2-HMAC-SHA256 digest stored as \texttt{salt\$digest}. \texttt{verify\_password()} compares digests using \texttt{hmac.compare\_digest()}.
+\end{itemize}
+
+\section{REST API Development}
+Table~\ref{tab:api-endpoints} documents every REST endpoint implemented in \texttt{backend/main.py}, along with its HTTP method, purpose, and status codes.
+
+\begin{longtable}{|l|p{4.3cm}|p{5.5cm}|l|}
+  \caption{Complete STOCX REST API Endpoint Reference} \label{tab:api-endpoints} \\
+  \hline
+  \textbf{Method} & \textbf{Endpoint} & \textbf{Purpose / Query Parameters} & \textbf{Status Codes} \\
+  \hline
+  \endfirsthead
+  \hline
+  \textbf{Method} & \textbf{Endpoint} & \textbf{Purpose / Query Parameters} & \textbf{Status Codes} \\
+  \hline
+  \endhead
+  \texttt{POST} & \texttt{/api/auth/login} & Verify PBKDF2 credentials; set \texttt{stocx\_session} cookie. & \texttt{200, 401, 422} \\
+  \hline
+  \texttt{POST} & \texttt{/api/auth/register} & Create user, hash password, issue session cookie. & \texttt{201, 409, 422} \\
+  \hline
+  \texttt{GET} & \texttt{/api/auth/me} & Validate session cookie; prune expired sessions. & \texttt{200, 401} \\
+  \hline
+  \texttt{POST} & \texttt{/api/auth/logout} & Delete session row from SQLite; clear cookie. & \texttt{200} \\
+  \hline
+  \texttt{GET} & \texttt{/api/dashboard/summary} & KPI totals: products, low stock, suppliers, spend. & \texttt{200} \\
+  \hline
+  \texttt{GET} & \texttt{/api/analytics} & Live SQL analytics (\texttt{?range=30d|90d|all}, \texttt{?category=}). & \texttt{200, 422} \\
+  \hline
+  \texttt{GET} & \texttt{/api/products} & Paginated list (\texttt{?search=}, \texttt{?category=}, \texttt{?supplier\_id=}, \texttt{?status=}, \texttt{?page=}, \texttt{?limit=}). & \texttt{200, 422} \\
+  \hline
+  \texttt{GET} & \texttt{/api/products/\{id\}} & Single product detail with last 25 \texttt{stock\_history} rows. & \texttt{200, 404} \\
+  \hline
+  \texttt{POST} & \texttt{/api/products} & Create SKU; log \texttt{Initial Stock} if \texttt{stock\_qty > 0}. & \texttt{201, 404, 409, 422} \\
+  \hline
+  \texttt{PUT} & \texttt{/api/products/\{id\}} & Update SKU; log \texttt{Manual Adjustment} on qty change. & \texttt{200, 404, 409, 422} \\
+  \hline
+  \texttt{DELETE} & \texttt{/api/products/\{id\}} & Delete SKU; block with \texttt{409} if linked to POs. & \texttt{200, 404, 409} \\
+  \hline
+  \texttt{GET} & \texttt{/api/suppliers} & List suppliers with \texttt{product\_count} (\texttt{?search=}). & \texttt{200} \\
+  \hline
+  \texttt{GET} & \texttt{/api/suppliers/\{id\}} & Retrieve single supplier by ID. & \texttt{200, 404} \\
+  \hline
+  \texttt{POST} & \texttt{/api/suppliers} & Create supplier; reject duplicate name with \texttt{409}. & \texttt{201, 409, 422} \\
+  \hline
+  \texttt{PUT} & \texttt{/api/suppliers/\{id\}} & Update supplier details. & \texttt{200, 404, 409, 422} \\
+  \hline
+  \texttt{DELETE} & \texttt{/api/suppliers/\{id\}} & Delete supplier; block with \texttt{409} if referenced. & \texttt{200, 404, 409} \\
+  \hline
+  \texttt{GET} & \texttt{/api/purchase-records} & List POs (\texttt{?search=}, \texttt{?supplier\_id=}, \texttt{?product\_id=}). & \texttt{200} \\
+  \hline
+  \texttt{GET} & \texttt{/api/purchase-records/\{id\}} & Retrieve single purchase record. & \texttt{200, 404} \\
+  \hline
+  \texttt{POST} & \texttt{/api/purchase-records} & Create PO, increment \texttt{stock\_qty}, log history. & \texttt{201, 404, 409, 422} \\
+  \hline
+  \texttt{PUT} & \texttt{/api/purchase-records/\{id\}} & Reconcile delta or reassign product atomically. & \texttt{200, 400, 404, 409, 422} \\
+  \hline
+  \texttt{DELETE} & \texttt{/api/purchase-records/\{id\}} & Revert PO stock if non-negative; log reversal. & \texttt{200, 400, 404} \\
+  \hline
+\end{longtable}
+
+\section{CRUD Operations, Transactions \& Validation}
+Transactional stock integrity is enforced on every purchase order mutation:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Create (\texttt{POST}):} Computes \texttt{total\_cost = round(quantity * unit\_cost, 2)}, inserts the PO row, adds \texttt{quantity} to \texttt{products.stock\_qty}, and records a \texttt{stock\_history} entry with \texttt{reason = po\_number}.
+  \item \textbf{Update (\texttt{PUT}):} If the PO remains on the same product, computes \texttt{delta = new\_qty - old\_qty}. If reassigned to a different product, checks that reverting \texttt{old\_qty} from the old product will not drop stock below zero. Any negative result raises \texttt{400 Bad Request} and triggers an automatic \texttt{ROLLBACK}.
+  \item \textbf{Delete (\texttt{DELETE}):} Verifies \texttt{resulting\_qty = stock\_qty - qty >= 0} before decrementing stock, deleting the PO, and logging \texttt{"\{po\_number\} (Reversed)"} in \texttt{stock\_history}.
+\end{itemize}
+
+\section{Frontend, Three.js 3D Warehouse, Chart.js Analytics \& Landing Page}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Three.js 3D Warehouse (\texttt{frontend/js/scene3d.js}):} Uses \texttt{THREE.WebGLRenderer} with \texttt{NeutralToneMapping}, \texttt{PCFShadowMap}, and \texttt{RoomEnvironment} IBL. Static steel uprights, beams, and wooden pallets are merged via \texttt{BufferGeometryUtils.mergeGeometries}. Product crates share unit \texttt{BoxGeometry} and \texttt{EdgesGeometry}, scale height proportionally to \texttt{stock\_qty / target\_stock}, and use Layer 1 raycasting for hover tooltips and click selection.
+  \item \textbf{Chart.js Analytics (\texttt{frontend/js/charts.js}):} Renders four responsive charts (Purchase Spend \& Volume Trend, Stock Health Distribution doughnut with custom center-total plugin, Inventory Valuation by Category, and Procurement Spend by Supplier) with an explicit instance registry and white-background PNG export.
+  \item \textbf{Landing Page (\texttt{frontend/js/landing.js}):} Drives a single coordinated scroll + \texttt{requestAnimationFrame} loop controlling the 3-stage 3D hero camera choreography, a self-drawing SVG supply chain path, and a pinned horizontal capability reel on viewports $> 960\text{px}$.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+% CHAPTER 6: AI-ASSISTED CODING AND DEBUGGING
+% ----------------------------------------------------------------------------
+\chapter{AI-Assisted Coding and Debugging}
+
+\section{Code Generation Workflow}
+Feature development followed a modular track-based workflow: each subsystem (Database \& Models, FastAPI Routes, Three.js 3D Scene, Chart.js Graph View, and Scroll-Driven Landing + Auth) was implemented in dedicated modules and immediately validated against \texttt{pytest} before moving to the next integration step.
+
+\section{Debugging \& Error Identification with AI}
+During iterative testing and code review, several subtle edge cases were identified and resolved:
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Negative Stock Prevention on PO Reassignment/Deletion:} Reducing a purchase order's quantity or deleting it after manual stock consumption could drive \texttt{products.stock\_qty} below zero. Pre-checks inside \texttt{BEGIN IMMEDIATE} now raise \texttt{400 Bad Request} and roll back all changes atomically.
+  \item \textbf{Foreign-Key Delete Protection (\texttt{409 Conflict}):} Attempting to delete a supplier referenced by products or a product referenced by purchase records previously risked raw \texttt{sqlite3.IntegrityError} crashes. Explicit pre-checks and \texttt{IntegrityError} handlers now return clean \texttt{409 Conflict} messages.
+  \item \textbf{WebGL Resize Distortion \& Tab Switching:} Switching between the compact Inventory 3D card and the full-screen Warehouse 3D tab initially caused aspect-ratio distortion or wasted GPU cycles. Adding a \texttt{ResizeObserver} on \texttt{stageEl}, a single-canvas \texttt{mountTo()} reparenting method, and \texttt{setPaused(true)} when leaving 3D tabs resolved both issues.
+  \item \textbf{Pinned Scroll Checkpoints on Landing Page:} On mobile viewports ($\le 960\text{px}$), sticky horizontal reels can trap vertical scrolling. \texttt{landing.js} detects \texttt{DESKTOP\_BREAKPOINT} and degrades cleanly to a vertical card stack while maintaining smooth \texttt{IntersectionObserver} loop pausing.
+  \item \textbf{CDN / Offline Graceful Degradation:} Both \texttt{scene3d.js} and \texttt{charts.js} detect missing WebGL contexts or unavailable CDN scripts (\texttt{window.Chart}) and render informative fallback states instead of throwing uncaught exceptions.
+\end{enumerate}
+
+\section{Code Improvement \& Refactoring}
+Refactoring passes eliminated duplicated error-parsing logic in \texttt{api.js} and \texttt{auth.js}, consolidated SQL analytics into \texttt{query\_analytics()} using CTEs to avoid Cartesian join multiplication, and introduced pre-allocated scratch vectors (\texttt{\_scratchVec}, \texttt{\_pointerNDC}) in \texttt{scene3d.js} to achieve zero per-frame garbage collection allocations.
+
+\section{Comparison of AI-Generated vs. Refined Code}
+Listing~\ref{lst:naive-po} shows a naive initial purchase-order deletion handler, whereas Listing~\ref{lst:refined-po} shows the hardened transactional implementation in \texttt{backend/main.py} that prevents negative stock and records an immutable audit trail.
+
+\begin{lstlisting}[language=Python, caption={Initial Naive Purchase Deletion Pattern (Before Refinement)}, label={lst:naive-po}]
+# Naive approach: no negative-stock guard, no audit log, no atomic rollback
+@app.delete("/api/purchase-records/{record_id}")
+def delete_purchase_naive(record_id: int):
+    conn = get_connection()
+    po = conn.execute("SELECT * FROM purchase_records WHERE id = ?", (record_id,)).fetchone()
+    conn.execute("UPDATE products SET stock_qty = stock_qty - ? WHERE id = ?", (po["quantity"], po["product_id"]))
+    conn.execute("DELETE FROM purchase_records WHERE id = ?", (record_id,))
+    conn.close()
+    return {"message": "Deleted"}
+\end{lstlisting}
+
+\begin{lstlisting}[language=Python, caption={Hardened Transactional Deletion in \texttt{backend/main.py} (After Refinement)}, label={lst:refined-po}]
+@app.delete("/api/purchase-records/{record_id}", response_model=DeleteResponse)
+def delete_purchase_record(record_id: int) -> DeleteResponse:
+    now = utc_now_iso()
+    with db_transaction() as conn:
+        existing = conn.execute(
+            "SELECT * FROM purchase_records WHERE id = ?", (record_id,)
+        ).fetchone()
+        if existing is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                detail=f"Purchase record with id {record_id} was not found.")
+        product = conn.execute(
+            "SELECT id, sku, stock_qty FROM products WHERE id = ?", (existing["product_id"],)
+        ).fetchone()
+        qty = int(existing["quantity"])
+        resulting_qty = int(product["stock_qty"]) - qty
+        if resulting_qty < 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cannot delete purchase record '{existing['po_number']}': reverting {qty} units from '{product['sku']}' would cause negative stock ({resulting_qty}).",
+            )
+        conn.execute("UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?",
+                     (resulting_qty, now, product["id"]))
+        conn.execute("DELETE FROM purchase_records WHERE id = ?", (record_id,))
+        conn.execute(
+            "INSERT INTO stock_history (product_id, change_amount, resulting_qty, reason, created_at) VALUES (?, ?, ?, ?, ?)",
+            (product["id"], -qty, resulting_qty, f"{existing['po_number']} (Reversed)", now),
+        )
+    return DeleteResponse(message=f"Purchase record '{existing['po_number']}' deleted and stock reverted.", id=record_id)
+\end{lstlisting}
+
+% ----------------------------------------------------------------------------
+% CHAPTER 7: TESTING AND VALIDATION
+% ----------------------------------------------------------------------------
+\chapter{Testing and Validation}
+
+\section{Testing Strategy}
+STOCX employs an automated integration and functional test suite in \texttt{tests/test\_api.py} using \texttt{pytest} and FastAPI's \texttt{TestClient} (backed by \texttt{httpx}). Every test function receives an isolated temporary SQLite database via \texttt{tmp\_path} and \texttt{monkeypatch.setenv("STOCX\_DB\_PATH", ...)}, ensuring deterministic, order-independent execution without mutating the development database.
+
+\section{Detailed Test Case Matrix}
+Table~\ref{tab:test-matrix} details all 15 test cases implemented in \texttt{tests/test\_api.py}.
+
+\begin{longtable}{|l|p{2.6cm}|p{4.3cm}|p{3.4cm}|l|}
+  \caption{STOCX Automated Test Case Matrix (\texttt{tests/test\_api.py})} \label{tab:test-matrix} \\
+  \hline
+  \textbf{ID} & \textbf{Module} & \textbf{Scenario Tested} & \textbf{Endpoint(s)} & \textbf{Status} \\
+  \hline
+  \endfirsthead
+  \hline
+  \textbf{ID} & \textbf{Module} & \textbf{Scenario Tested} & \textbf{Endpoint(s)} & \textbf{Status} \\
+  \hline
+  \endhead
+  TC-01 & Seeding & Seed 5 suppliers, 12 products, 8 POs; verify idempotency. & \texttt{/api/suppliers}, \texttt{/api/products}, \texttt{/api/purchase-records} & PASSED \\
+  \hline
+  TC-02 & Summary & Verify KPI totals and low-stock count (5). & \texttt{GET /api/dashboard/summary} & PASSED \\
+  \hline
+  TC-03 & Static & Serve \texttt{/}, \texttt{/app}, JS/CSS assets; JSON 404 on unknown API. & \texttt{/}, \texttt{/app}, \texttt{/api/*} & PASSED \\
+  \hline
+  TC-04 & Suppliers & Search, CRUD, 409 duplicate, 422 validation, 409 FK block. & \texttt{/api/suppliers} & PASSED \\
+  \hline
+  TC-05 & Products & Pagination (\texttt{limit=5}), status/category/search/supplier filters. & \texttt{GET /api/products} & PASSED \\
+  \hline
+  TC-06 & Products & CRUD, bay normalization, Manual Adjustment history, 409/422. & \texttt{/api/products} & PASSED \\
+  \hline
+  TC-07 & Purchases & Create/Update/Delete PO stock sync + negative-stock rollback. & \texttt{/api/purchase-records} & PASSED \\
+  \hline
+  TC-08 & Purchases & Reassign PO across two SKUs atomically; verify history. & \texttt{PUT /api/purchase-records/\{id\}} & PASSED \\
+  \hline
+  TC-09 & Analytics & Baseline SQL accuracy, sorting, and no CTE fan-out. & \texttt{GET /api/analytics} & PASSED \\
+  \hline
+  TC-10 & Analytics & \texttt{range=30d|90d|all} and \texttt{category} filtering; 422 on \texttt{7d}. & \texttt{GET /api/analytics} & PASSED \\
+  \hline
+  TC-11 & Analytics & Real-time recalculation after PO creation and SKU PUT. & \texttt{GET /api/analytics} & PASSED \\
+  \hline
+  TC-12 & Analytics & Empty-DB division-by-zero safety (clean zeros returned). & \texttt{GET /api/analytics} & PASSED \\
+  \hline
+  TC-13 & Auth & Unauth 401, wrong password, login cookie, \texttt{/me}, logout. & \texttt{/api/auth/*} & PASSED \\
+  \hline
+  TC-14 & Auth & Registration validation (422), case-insensitive 409, re-login. & \texttt{/api/auth/register} & PASSED \\
+  \hline
+  TC-15 & Auth & Backdated expired session rejected (401) and pruned. & \texttt{GET /api/auth/me} & PASSED \\
+  \hline
+\end{longtable}
+
+\section{Unit, Integration \& Functional Test Results}
+Executing \texttt{.venv/bin/pytest -v tests/test\_api.py} produced the following verbatim output confirming 15/15 passing tests in 2.20 seconds:
+
+\begin{lstlisting}[language=bash, caption={Verbatim \texttt{pytest -v} Execution Output}]
+============================= test session starts ==============================
+platform linux -- Python 3.13.15, pytest-9.2.0, pluggy-1.7.0 -- /home/ronit/1PROJECTS/ai-lab-a/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/ronit/1PROJECTS/ai-lab-a
+plugins: anyio-4.16.0
+collecting ... 
+collecting 0 items                                                             
+collected 15 items                                                             
+
+tests/test_api.py::test_seed_data_and_idempotency PASSED                 [  6%]
+tests/test_api.py::test_dashboard_summary_accuracy PASSED                [ 13%]
+tests/test_api.py::test_static_frontend_and_api_404 PASSED               [ 20%]
+tests/test_api.py::test_suppliers_crud_search_and_validation PASSED      [ 26%]
+tests/test_api.py::test_products_filtering_and_pagination PASSED         [ 33%]
+tests/test_api.py::test_products_crud_manual_adjustment_validation_and_fk PASSED [ 40%]
+tests/test_api.py::test_purchase_create_update_delete_transactions PASSED [ 46%]
+tests/test_api.py::test_purchase_product_reassignment_transaction PASSED [ 53%]
+tests/test_api.py::test_analytics_baseline_seeded_accuracy PASSED        [ 60%]
+tests/test_api.py::test_analytics_range_and_category_filtering PASSED    [ 66%]
+tests/test_api.py::test_analytics_realtime_recalculation_after_crud PASSED [ 73%]
+tests/test_api.py::test_analytics_empty_database_safety PASSED           [ 80%]
+tests/test_api.py::test_auth_login_me_logout_flow PASSED                 [ 86%]
+tests/test_api.py::test_auth_register_validation_and_duplicate_conflict PASSED [ 93%]
+tests/test_api.py::test_auth_expired_session_rejected PASSED             [100%]
+
+======================== 15 passed, 1 warning in 2.20s =========================
+\end{lstlisting}
+
+\section{Validation \& Edge-Case Verification}
+All invalid payload tests return HTTP \texttt{422 Unprocessable Entity} with field-level error locations parsed by \texttt{frontend/js/api.js}. Duplicate SKUs, PO numbers, supplier names, and user emails return \texttt{409 Conflict}. Empty-database analytics queries safely return \texttt{0.0} metrics without division-by-zero errors.
+
+% ----------------------------------------------------------------------------
+% CHAPTER 8: RESULTS AND DEMONSTRATION
+% ----------------------------------------------------------------------------
+\chapter{Results and Demonstration}
+
+\section{Application Module Outputs}
+The STOCX application delivers six cohesive user interfaces:
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Scroll-Driven Landing Page (\texttt{/}):} Showcases the 3-stage 3D warehouse hero choreography, live KPI summary metrics, SVG supply chain workflow, and horizontal capability reel.
+  \item \textbf{Inventory Dashboard \& 3D Rack View (\texttt{/app}):} Displays 4 KPI cards, a filterable/paginated inventory table with progress bars, and the synchronized Three.js 3D racking card.
+  \item \textbf{Suppliers \& Purchase Records Views:} Provides full CRUD tables, search bars, lead-time badges, and transactional PO recording modals.
+  \item \textbf{Full-Screen 3D Inspector:} Reparents the WebGL stage into a dedicated full-screen canvas with a live bay/SKU inspector side panel and stock history log.
+  \item \textbf{Graph View Analytics:} Renders 4 Chart.js v4 visualizations with date-range/category filters, PNG export buttons, and critical stock coverage bars.
+  \item \textbf{Authentication Modal:} Enables Sign In and Create Account flows backed by \texttt{stocx\_session} cookies.
+\end{enumerate}
+
+\section{Visual Demonstration Captures}
+Figures~\ref{fig:landing.png} through \ref{fig:auth.png} reserve dedicated visual slots for the running application modules (automatically rendering PNGs from \texttt{docs/screenshots/} when present).
+
+\screenshotbox{landing.png}{STOCX Landing Page (\texttt{/}) with Pinned Three.js Hero Choreography and Live Metrics}{STOCX Scroll-Driven Landing Page}
+\screenshotbox{inventory_3d.png}{Inventory Workspace (\texttt{/app}) Showing KPI Cards, Paginated Table, and 3D Warehouse Sidebar}{Inventory Dashboard and Compact 3D Rack View}
+\screenshotbox{suppliers_purchases.png}{Suppliers Directory and Transactional Purchase Records Management}{Suppliers and Purchase Records Views}
+\screenshotbox{warehouse_3d_full.png}{Full-Screen Three.js Warehouse Inspector with Bay Raycasting and Stock History}{Full-Screen 3D Warehouse Inspector}
+\screenshotbox{graph_view.png}{Chart.js v4 Graph View Analytics with Date-Range Filters and Critical Coverage Bars}{Graph View Statistical Analytics}
+\screenshotbox{auth_modal.png}{PBKDF2-HMAC-SHA256 Sign In and Create Account Modal}{Authentication Modal Flow}
+
+\section{Sample API Request/Response Payloads \& Database Operations}
+The following JSON payloads were captured directly from \texttt{backend.main:app} against a freshly seeded SQLite database:
+
+\begin{lstlisting}[caption={Sample \texttt{GET /api/dashboard/summary} and \texttt{GET /api/analytics} Output}]
+// GET /api/dashboard/summary
+{
+  "total_products": 12,
+  "low_stock_count": 5,
+  "active_suppliers": 5,
+  "total_purchases_value": 37545.5
+}
+
+// GET /api/analytics (summary & status_breakdown excerpt)
+{
+  "summary": {
+    "total_inventory_value": 49562.0,
+    "total_units": 622,
+    "stock_health_pct": 58.3,
+    "avg_lead_time_days": 6.4,
+    "total_purchase_spend": 37545.5
+  },
+  "status_breakdown": {
+    "in_stock": { "count": 7, "units": 595 },
+    "low_stock": { "count": 3, "units": 27 },
+    "out_of_stock": { "count": 2, "units": 0 }
+  }
+}
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Sample \texttt{GET /api/products?limit=2} Response}]
+{
+  "items": [
+    {
+      "id": 1,
+      "sku": "SKU-10412",
+      "name": "24V Industrial PLC Controller",
+      "category": "Automation",
+      "supplier_id": 1,
+      "supplier_name": "Apex Tech Systems",
+      "stock_qty": 42,
+      "min_threshold": 15,
+      "target_stock": 60,
+      "unit_cost": 245.0,
+      "bay_code": "A-01",
+      "shelf_level": 1,
+      "status": "in_stock",
+      "updated_at": "2026-11-28T09:15:00Z"
+    }
+  ],
+  "total": 12,
+  "page": 1,
+  "limit": 2,
+  "pages": 6
+}
+\end{lstlisting}
+
+% ----------------------------------------------------------------------------
+% CHAPTER 9: CHALLENGES AND LEARNING OUTCOMES
+% ----------------------------------------------------------------------------
+\chapter{Challenges and Learning Outcomes}
+
+\section{Technical Challenges Faced}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Transactional Stock Consistency:} Ensuring that purchase order edits—especially reassigning a PO from Product A to Product B—never leave either product with negative stock required pre-mutation validation inside \texttt{BEGIN IMMEDIATE}.
+  \item \textbf{Single-WebGL Canvas Lifecycle:} Avoiding dual WebGL contexts between the Inventory sidebar and Warehouse 3D tab required DOM reparenting (\texttt{mountTo()}) synchronized with \texttt{ResizeObserver} and \texttt{setPaused()}.
+  \item \textbf{Scroll-Driven Choreography:} Coordinating Three.js camera interpolation, SVG \texttt{stroke-dashoffset} path drawing, and horizontal reel translation in one \texttt{requestAnimationFrame} loop without layout thrashing.
+\end{itemize}
+
+\section{AI-Generated Errors, Hallucinations \& Limitations}
+AI tools occasionally default to decorative ``AI-slop'' dashboard widgets (such as fake API log consoles) or deprecated Three.js APIs (\texttt{THREE.Clock}, \texttt{PCFSoftShadowMap}). Constraining generation with explicit design tokens and Three.js r186 skill guidelines eliminated these issues. Additionally, offline sandbox environments require graceful fallbacks when CDN scripts or headless browsers are unavailable.
+
+\section{Verification of AI-Generated Code}
+Every AI-authored module was verified through:
+\begin{enumerate}[leftmargin=*]
+  \item Automated execution of all 15 integration tests in \texttt{tests/test\_api.py}.
+  \item Direct inspection of SQLite \texttt{PRAGMA} settings, \texttt{CHECK} constraints, and CTE queries.
+  \item Manual code audits of Three.js resource disposal (\texttt{dispose()}) and PBKDF2 constant-time comparison.
+\end{enumerate}
+
+\section{Key Learning Outcomes}
+Building STOCX reinforced practical mastery of FastAPI REST design, Pydantic v2 validation, ACID SQLite transactions, WebGL/Three.js scene optimization, Chart.js v4 data visualization, and disciplined AI-assisted software engineering.
+
+% ----------------------------------------------------------------------------
+% CHAPTER 10: CONCLUSION AND FUTURE ENHANCEMENTS
+% ----------------------------------------------------------------------------
+\chapter{Conclusion and Future Enhancements}
+
+\section{Project Achievements \& Conclusion}
+The \textbf{STOCX Inventory Management System} successfully fulfills all engineering objectives for AI-Assisted Software Development (1BCSK307). It delivers a normalized 6-table SQLite database, a modular FastAPI REST API with strict Pydantic v2 validation, transactional purchase-order-to-stock reconciliation, PBKDF2-HMAC-SHA256 cookie authentication, an interactive Three.js r186 3D warehouse visualizer, a Chart.js v4 Graph View analytics dashboard, and a 15-test \texttt{pytest} suite passing 100\%.
+
+\section{Current Limitations}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Single-Warehouse Scope:} The current schema maps bays (\texttt{A-01}..\texttt{C-04}) within a single facility rather than across multiple regional warehouses.
+  \item \textbf{Role Enforcement:} User roles (\texttt{Operations Manager}, \texttt{Warehouse Lead}) are stored in \texttt{users.role} and displayed in the UI, but granular RBAC endpoint permissions are not yet enforced.
+  \item \textbf{CDN Dependencies:} Three.js r186 and Chart.js 4.4.7 are loaded from \texttt{cdn.jsdelivr.net}, requiring internet access unless vendored locally.
+\end{itemize}
+
+\section{Future Enhancements}
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Role-Based Access Control (RBAC):} Enforce read-only vs. administrative write scopes on \texttt{/api/*} mutations.
+  \item \textbf{Barcode / QR Scanner Integration:} Allow mobile camera scanning to look up SKUs and commit stock adjustments directly on the receiving dock.
+  \item \textbf{Multi-Warehouse Support:} Introduce a \texttt{warehouses} table with inter-facility stock transfer transactions.
+  \item \textbf{Automated Reorder Alerts:} Dispatch email or webhook notifications to suppliers when \texttt{stock\_qty <= min\_threshold}.
+  \item \textbf{PostgreSQL Migration:} Support \texttt{asyncpg} / PostgreSQL for high-concurrency enterprise deployments.
+\end{enumerate}
+
+% ----------------------------------------------------------------------------
+% CHAPTER 11: REFERENCES
+% ----------------------------------------------------------------------------
+\chapter{References}
+
+\begin{enumerate}[label={[\arabic*]}, leftmargin=*, itemsep=6pt]
+  \item S. Ram\'irez, ``FastAPI Framework Documentation (v0.115+),'' \url{https://fastapi.tiangolo.com/}, 2025.
+  \item S. Colvin et al., ``Pydantic V2 Data Validation Documentation,'' \url{https://docs.pydantic.dev/}, 2025.
+  \item D. R. Hipp, ``SQLite Transactional \& Foreign Key Documentation,'' \url{https://www.sqlite.org/docs.html}, 2025.
+  \item R. Cabello (mrdoob) et al., ``Three.js r186 Documentation -- WebGLRenderer, BufferGeometryUtils, and Timer,'' \url{https://threejs.org/docs/}, 2026.
+  \item Chart.js Contributors, ``Chart.js v4.4.7 Documentation,'' \url{https://www.chartjs.org/docs/latest/}, 2025.
+  \item Mozilla Developer Network (MDN), ``Fetch API, WebGL, and ResizeObserver Specifications,'' \url{https://developer.mozilla.org/}, 2025.
+  \item Python Software Foundation, ``hashlib -- Secure hashes and PBKDF2-HMAC-SHA256,'' \url{https://docs.python.org/3/library/hashlib.html}, 2025.
+  \item H. Krekel et al., ``pytest Testing Framework Documentation,'' \url{https://docs.pytest.org/}, 2025.
+\end{enumerate}
+
+% ----------------------------------------------------------------------------
+% CHAPTER 12: APPENDICES
+% ----------------------------------------------------------------------------
+\appendix
+
+\chapter{Key Source Code Excerpts}
+
+\section{Pydantic Validation \& Status Helper (\texttt{backend/models.py})}
+\begin{lstlisting}[language=Python, caption={Stock Status & Bay Code Validation in \texttt{backend/models.py}}]
+BAY_CODE_REGEX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\-_]{0,15}$")
+
+def compute_stock_status(stock_qty: int, min_threshold: int) -> StockStatus:
+    """Compute semantic stock status from quantity and minimum threshold."""
+    if stock_qty <= 0:
+        return "out_of_stock"
+    if stock_qty <= min_threshold:
+        return "low_stock"
+    return "in_stock"
+\end{lstlisting}
+
+\section{Three.js Crate Synchronization (\texttt{frontend/js/scene3d.js})}
+\begin{lstlisting}[language=Java, caption={Crate Dimension Calculation & Material Disposal in \texttt{scene3d.js}}]
+_computeCrateDimensions(product, slot) {
+  const isEmpty = product.status === "out_of_stock" || product.stock_qty <= 0;
+  const target = Math.max(1, Number(product.target_stock) || 1);
+  const fillRatio = THREE.MathUtils.clamp((Number(product.stock_qty) || 0) / target, 0, 1);
+  const height = isEmpty ? 0.68 : 0.46 + fillRatio * 0.44;
+  const width = Math.max(0.42, slot.maxCrateW * (isEmpty ? 0.92 : 0.96));
+  const depth = slot.maxCrateD * (isEmpty ? 0.9 : 0.94);
+  return { width, height, depth, isEmpty };
+}
+\end{lstlisting}
+
+\chapter{Sample Prompts Used in Development}
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Core System Prompt:} ``Build the STOCX Inventory Management System with Python FastAPI, SQLite (\texttt{PRAGMA foreign\_keys=ON}, \texttt{BEGIN IMMEDIATE} transactions), Pydantic v2 validation, a clean enterprise light UI, and a Three.js r186 3D warehouse rack visualizer.''
+  \item \textbf{Analytics Prompt:} ``Add \texttt{GET /api/analytics} with SQL CTEs for supplier performance and a Chart.js v4 Graph View tab supporting \texttt{30d}/\texttt{90d}/\texttt{all} ranges, category filtering, PNG export, and one-click restock.''
+  \item \textbf{Landing \& Auth Prompt:} ``Create a scroll-driven landing page at \texttt{/} with a pinned 3D hero choreography, self-drawing SVG workflow, horizontal capability reel, and PBKDF2-HMAC-SHA256 + \texttt{HttpOnly} cookie authentication guarding \texttt{/app}.''
+\end{enumerate}
+
+\chapter{Complete REST API \& Interactive Swagger (\texttt{/docs}) Summary}
+FastAPI automatically generates an OpenAPI 3.1 specification and interactive Swagger UI at \texttt{http://127.0.0.1:8000/docs}, exposing all 21 REST endpoints across Authentication (\texttt{/api/auth/*}), Dashboard \& Analytics (\texttt{/api/dashboard/summary}, \texttt{/api/analytics}), Products (\texttt{/api/products*}), Suppliers (\texttt{/api/suppliers*}), and Purchase Records (\texttt{/api/purchase-records*}).
+
+\chapter{Test Execution Report}
+All 15 automated integration tests in \texttt{tests/test\_api.py} passed in \texttt{2.20s} under Python \texttt{3.13.15} and \texttt{pytest 9.2.0} using isolated temporary SQLite databases via \texttt{STOCX\_DB\_PATH}. No tests were skipped or failed.
+
+\end{document}

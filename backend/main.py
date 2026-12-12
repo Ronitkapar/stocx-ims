@@ -8,14 +8,29 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.database import db_session, db_transaction, init_db, utc_now_iso
+from backend.auth import (
+    SESSION_COOKIE_NAME,
+    clear_session_cookie,
+    create_session_row,
+    hash_password,
+    is_session_expired,
+    set_session_cookie,
+    verify_password,
+)
+from backend.database import db_session, db_transaction, init_db, query_analytics, utc_now_iso
 from backend.models import (
+    AnalyticsResponse,
+    AnalyticsSummaryOut,
+    CategoryValuationOut,
     DashboardSummaryOut,
     DeleteResponse,
+    LoginRequest,
+    LogoutResponse,
     ProductCreate,
     ProductDetailOut,
     ProductListResponse,
@@ -25,11 +40,19 @@ from backend.models import (
     PurchaseRecordCreate,
     PurchaseRecordOut,
     PurchaseRecordUpdate,
+    PurchaseTrendPointOut,
+    RegisterRequest,
+    StatusBreakdownOut,
+    StatusBucketOut,
+    StockCoverageItemOut,
     StockHistoryOut,
     SupplierCreate,
     SupplierListResponse,
     SupplierOut,
+    SupplierPerformanceOut,
     SupplierUpdate,
+    UserOut,
+    UserResponse,
     compute_stock_status,
 )
 from backend.seed import seed_if_empty
@@ -152,6 +175,156 @@ def _fetch_purchase(conn: sqlite3.Connection, record_id: int) -> sqlite3.Row | N
     ).fetchone()
 
 
+def _get_authenticated_user(
+    conn: sqlite3.Connection, token: str | None
+) -> UserOut | None:
+    if not token:
+        return None
+    row = conn.execute(
+        """
+        SELECT u.id, u.full_name, u.email, u.role, s.token, s.expires_at
+        FROM sessions s
+        JOIN users u ON u.id = s.user_id
+        WHERE s.token = ?
+        """,
+        (token,),
+    ).fetchone()
+    if row is None:
+        return None
+    if is_session_expired(row["expires_at"]):
+        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        return None
+    return UserOut(
+        id=int(row["id"]),
+        full_name=row["full_name"],
+        email=row["email"],
+        role=row["role"],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Authentication (/api/auth/*)
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/auth/login", response_model=UserResponse)
+def login_user(payload: LoginRequest, response: Response) -> UserResponse:
+    now = utc_now_iso()
+    with db_transaction() as conn:
+        user_row = conn.execute(
+            """
+            SELECT id, full_name, email, role, password_hash
+            FROM users
+            WHERE LOWER(email) = ?
+            """,
+            (payload.email,),
+        ).fetchone()
+        if user_row is None or not verify_password(
+            payload.password, user_row["password_hash"]
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password.",
+            )
+
+        user_id = int(user_row["id"])
+        conn.execute(
+            "DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?",
+            (user_id, now),
+        )
+        token, _ = create_session_row(conn, user_id, now)
+
+    set_session_cookie(response, token)
+    return UserResponse(
+        user=UserOut(
+            id=user_id,
+            full_name=user_row["full_name"],
+            email=user_row["email"],
+            role=user_row["role"],
+        )
+    )
+
+
+@app.post(
+    "/api/auth/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_user(payload: RegisterRequest, response: Response) -> UserResponse:
+    now = utc_now_iso()
+    role = payload.role or "Operations Manager"
+    password_hash = hash_password(payload.password)
+
+    with db_transaction() as conn:
+        existing = conn.execute(
+            "SELECT id FROM users WHERE LOWER(email) = ?", (payload.email,)
+        ).fetchone()
+        if existing is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"An account with email '{payload.email}' already exists.",
+            )
+
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO users (full_name, email, role, password_hash, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (payload.full_name, payload.email, role, password_hash, now),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"An account with email '{payload.email}' already exists.",
+            ) from exc
+
+        user_id = int(cur.lastrowid)
+        token, _ = create_session_row(conn, user_id, now)
+
+    set_session_cookie(response, token)
+    return UserResponse(
+        user=UserOut(
+            id=user_id,
+            full_name=payload.full_name,
+            email=payload.email,
+            role=role,
+        )
+    )
+
+
+@app.get("/api/auth/me", response_model=UserResponse)
+def get_current_user(request: Request) -> UserResponse:
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )
+
+    with db_transaction() as conn:
+        user = _get_authenticated_user(conn, token)
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired or invalid.",
+        )
+
+    return UserResponse(user=user)
+
+
+@app.post("/api/auth/logout", response_model=LogoutResponse)
+def logout_user(request: Request, response: Response) -> LogoutResponse:
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if token:
+        with db_transaction() as conn:
+            conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+    clear_session_cookie(response)
+    return LogoutResponse(message="Signed out successfully.")
+
+
 # ---------------------------------------------------------------------------
 # Dashboard Summary
 # ---------------------------------------------------------------------------
@@ -174,6 +347,41 @@ def get_dashboard_summary() -> DashboardSummaryOut:
         low_stock_count=int(low_stock_count),
         active_suppliers=int(active_suppliers),
         total_purchases_value=round(float(total_purchases_value), 2),
+    )
+
+
+@app.get("/api/analytics", response_model=AnalyticsResponse)
+def get_analytics(
+    range_window: Literal["30d", "90d", "all"] = Query(default="all", alias="range"),
+    category: str | None = Query(default=None),
+) -> AnalyticsResponse:
+    with db_session() as conn:
+        raw = query_analytics(conn, range_window=range_window, category=category)
+
+    return AnalyticsResponse(
+        summary=AnalyticsSummaryOut(**raw["summary"]),
+        status_breakdown=StatusBreakdownOut(
+            in_stock=StatusBucketOut(**raw["status_breakdown"]["in_stock"]),
+            low_stock=StatusBucketOut(**raw["status_breakdown"]["low_stock"]),
+            out_of_stock=StatusBucketOut(**raw["status_breakdown"]["out_of_stock"]),
+        ),
+        category_valuation=[
+            CategoryValuationOut(**row) for row in raw["category_valuation"]
+        ],
+        purchase_trend=[
+            PurchaseTrendPointOut(**row) for row in raw["purchase_trend"]
+        ],
+        supplier_performance=[
+            SupplierPerformanceOut(**row) for row in raw["supplier_performance"]
+        ],
+        stock_coverage=[
+            StockCoverageItemOut(
+                **row,
+                status=compute_stock_status(row["stock_qty"], row["min_threshold"]),
+            )
+            for row in raw["stock_coverage"]
+        ],
+        categories=raw["categories"],
     )
 
 
@@ -995,7 +1203,7 @@ def delete_purchase_record(record_id: int) -> DeleteResponse:
 
 
 # ---------------------------------------------------------------------------
-# JSON 404 for unknown /api/* paths + Static Frontend Mount
+# JSON 404 for unknown /api/* paths + Page Routes & Static Frontend Mount
 # ---------------------------------------------------------------------------
 
 
@@ -1007,5 +1215,16 @@ def api_not_found(rest: str) -> None:
     )
 
 
+@app.get("/", include_in_schema=False)
+def serve_landing_page() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "landing.html")
+
+
+@app.get("/app", include_in_schema=False)
+@app.get("/app/", include_in_schema=False)
+def serve_dashboard_app() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "index.html")
+
+
 if FRONTEND_DIR.exists():
-    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR)), name="frontend")

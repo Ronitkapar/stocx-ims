@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from backend.database import db_transaction
+from backend.auth import hash_password
+from backend.database import db_transaction, utc_now_iso
+
+DEFAULT_ADMIN_EMAIL = "admin@stocx.io"
+DEFAULT_ADMIN_PASSWORD = "admin123"
+DEFAULT_ADMIN_NAME = "Alex Rivera"
+DEFAULT_ADMIN_ROLE = "Operations Manager"
 
 SEED_SUPPLIERS = [
     (
@@ -288,12 +294,33 @@ SEED_PURCHASES = [
 
 
 def seed_if_empty() -> bool:
-    """Populate realistic sample data only when suppliers and products are both empty."""
+    """Populate default admin user and realistic sample data idempotently."""
     with db_transaction() as conn:
+        seeded_admin = False
+        existing_admin = conn.execute(
+            "SELECT 1 FROM users WHERE LOWER(email) = ?",
+            (DEFAULT_ADMIN_EMAIL,),
+        ).fetchone()
+        if existing_admin is None:
+            conn.execute(
+                """
+                INSERT INTO users (full_name, email, role, password_hash, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    DEFAULT_ADMIN_NAME,
+                    DEFAULT_ADMIN_EMAIL,
+                    DEFAULT_ADMIN_ROLE,
+                    hash_password(DEFAULT_ADMIN_PASSWORD),
+                    utc_now_iso(),
+                ),
+            )
+            seeded_admin = True
+
         supplier_count = conn.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0]
         product_count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
         if supplier_count > 0 or product_count > 0:
-            return False
+            return seeded_admin
 
         supplier_ids: dict[str, int] = {}
         for name, email, phone, lead_time, created_at in SEED_SUPPLIERS:

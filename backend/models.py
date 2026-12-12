@@ -46,6 +46,13 @@ def _validate_optional_email(value: str | None) -> str | None:
     return cleaned
 
 
+def _validate_required_email(value: str) -> str:
+    cleaned = value.strip().lower()
+    if not cleaned or not EMAIL_REGEX.match(cleaned):
+        raise ValueError("Invalid email address format.")
+    return cleaned
+
+
 def _validate_bay_code(value: str) -> str:
     cleaned = value.strip().upper()
     if not cleaned or not BAY_CODE_REGEX.match(cleaned):
@@ -405,6 +412,127 @@ class DashboardSummaryOut(BaseModel):
     total_purchases_value: float
 
 
+class AnalyticsSummaryOut(BaseModel):
+    total_inventory_value: float
+    total_units: int
+    stock_health_pct: float
+    avg_lead_time_days: float
+    total_purchase_spend: float
+
+
+class StatusBucketOut(BaseModel):
+    count: int
+    units: int
+
+
+class StatusBreakdownOut(BaseModel):
+    in_stock: StatusBucketOut
+    low_stock: StatusBucketOut
+    out_of_stock: StatusBucketOut
+
+
+class CategoryValuationOut(BaseModel):
+    category: str
+    product_count: int
+    total_units: int
+    total_value: float
+
+
+class PurchaseTrendPointOut(BaseModel):
+    period: str
+    total_spend: float
+    total_units: int
+    order_count: int
+
+
+class SupplierPerformanceOut(BaseModel):
+    supplier_id: int
+    supplier_name: str
+    total_spend: float
+    order_count: int
+    product_count: int
+    lead_time_days: int
+
+
+class StockCoverageItemOut(BaseModel):
+    id: int
+    sku: str
+    name: str
+    bay_code: str
+    stock_qty: int
+    min_threshold: int
+    target_stock: int
+    fill_pct: float
+    status: StockStatus
+
+
+class AnalyticsResponse(BaseModel):
+    summary: AnalyticsSummaryOut
+    status_breakdown: StatusBreakdownOut
+    category_valuation: list[CategoryValuationOut]
+    purchase_trend: list[PurchaseTrendPointOut]
+    supplier_performance: list[SupplierPerformanceOut]
+    stock_coverage: list[StockCoverageItemOut]
+    categories: list[str]
+
+
 class DeleteResponse(BaseModel):
     message: str
     id: int
+
+
+# ---------------------------------------------------------------------------
+# Authentication
+# ---------------------------------------------------------------------------
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    email: str = Field(..., min_length=3, max_length=160)
+    password: str = Field(..., min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        return _validate_required_email(v)
+
+
+class RegisterRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    full_name: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=160)
+    password: str = Field(..., min_length=6, max_length=128)
+    role: str | None = Field(default="Operations Manager", max_length=80)
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, v: str) -> str:
+        return _strip_required(v, "Full name")
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        return _validate_required_email(v)
+
+    @field_validator("role")
+    @classmethod
+    def validate_role(cls, v: str | None) -> str:
+        cleaned = _normalize_optional_text(v)
+        return cleaned if cleaned is not None else "Operations Manager"
+
+
+class UserOut(BaseModel):
+    id: int
+    full_name: str
+    email: str
+    role: str
+
+
+class UserResponse(BaseModel):
+    user: UserOut
+
+
+class LogoutResponse(BaseModel):
+    message: str

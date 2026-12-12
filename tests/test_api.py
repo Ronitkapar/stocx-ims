@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -12,8 +13,10 @@ if str(ROOT_DIR) not in sys.path:
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.auth import SESSION_COOKIE_NAME
+from backend.database import db_transaction, init_db
 from backend.main import app
-from backend.seed import seed_if_empty
+from backend.seed import DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD, seed_if_empty
 
 
 @pytest.fixture()
@@ -62,14 +65,33 @@ def test_dashboard_summary_accuracy(client: TestClient):
 
 
 def test_static_frontend_and_api_404(client: TestClient):
-    root = client.get("/")
-    assert root.status_code == 200
-    assert "STOCX" in root.text
-    assert 'type="importmap"' in root.text
+    landing = client.get("/")
+    assert landing.status_code == 200
+    assert "STOCX" in landing.text
+    assert "/css/landing.css" in landing.text
+    assert "/js/landing.js" in landing.text
+    assert 'id="modal-auth"' in landing.text
+    assert 'type="importmap"' in landing.text
 
-    scene_js = client.get("/js/scene3d.js")
-    assert scene_js.status_code == 200
-    assert "WarehouseScene3D" in scene_js.text
+    dashboard = client.get("/app")
+    assert dashboard.status_code == 200
+    assert "STOCX" in dashboard.text
+    assert 'type="importmap"' in dashboard.text
+    assert 'id="tab-graphs"' in dashboard.text
+    assert 'id="view-graphs"' in dashboard.text
+    assert 'id="btn-logout"' in dashboard.text
+    assert "chart.js@4.4.7" in dashboard.text
+
+    for asset_path, expected_token in [
+        ("/css/landing.css", ".hero-track"),
+        ("/js/landing.js", "HeroWarehouse3D"),
+        ("/js/auth.js", "getCurrentUser"),
+        ("/js/scene3d.js", "WarehouseScene3D"),
+        ("/js/charts.js", "AnalyticsCharts"),
+    ]:
+        res = client.get(asset_path)
+        assert res.status_code == 200, asset_path
+        assert expected_token in res.text
 
     missing_api = client.get("/api/nonexistent-endpoint")
     assert missing_api.status_code == 404
@@ -479,3 +501,365 @@ def test_purchase_product_reassignment_transaction(client: TestClient):
     filtered = client.get(f"/api/purchase-records?product_id={p_b['id']}").json()
     assert filtered["total"] == 1
     assert filtered["items"][0]["po_number"] == "PO-2026-0950"
+
+
+# ---------------------------------------------------------------------------
+# Analytics Endpoint (/api/analytics)
+# ---------------------------------------------------------------------------
+
+
+def test_analytics_baseline_seeded_accuracy(client: TestClient):
+    res = client.get("/api/analytics")
+    assert res.status_code == 200
+    data = res.json()
+
+    products = client.get("/api/products?limit=100").json()["items"]
+    suppliers = client.get("/api/suppliers").json()["items"]
+    purchases = client.get("/api/purchase-records").json()["items"]
+
+    expected_inv_value = round(sum(p["stock_qty"] * p["unit_cost"] for p in products), 2)
+    expected_units = sum(p["stock_qty"] for p in products)
+    expected_in = [p for p in products if p["status"] == "in_stock"]
+    expected_low = [p for p in products if p["status"] == "low_stock"]
+    expected_out = [p for p in products if p["status"] == "out_of_stock"]
+    expected_health = round(len(expected_in) / len(products) * 100.0, 1)
+    expected_lead = round(sum(s["lead_time_days"] for s in suppliers) / len(suppliers), 1)
+    expected_spend = round(sum(po["total_cost"] for po in purchases), 2)
+
+    assert data["summary"]["total_inventory_value"] == expected_inv_value
+    assert data["summary"]["total_units"] == expected_units
+    assert data["summary"]["stock_health_pct"] == expected_health
+    assert data["summary"]["avg_lead_time_days"] == expected_lead
+    assert data["summary"]["total_purchase_spend"] == expected_spend
+
+    assert data["status_breakdown"] == {
+        "in_stock": {"count": len(expected_in), "units": sum(p["stock_qty"] for p in expected_in)},
+        "low_stock": {"count": len(expected_low), "units": sum(p["stock_qty"] for p in expected_low)},
+        "out_of_stock": {"count": len(expected_out), "units": sum(p["stock_qty"] for p in expected_out)},
+    }
+
+    # Category valuation sorted descending by total_value
+    cat_vals = data["category_valuation"]
+    assert len(cat_vals) == len({p["category"] for p in products})
+    assert [c["total_value"] for c in cat_vals] == sorted(
+        [c["total_value"] for c in cat_vals], reverse=True
+    )
+    assert round(sum(c["total_value"] for c in cat_vals), 2) == expected_inv_value
+
+    # Purchase trend chronological ascending
+    trend = data["purchase_trend"]
+    assert len(trend) == 8
+    assert [t["period"] for t in trend] == sorted(t["period"] for t in trend)
+    assert round(sum(t["total_spend"] for t in trend), 2) == expected_spend
+    assert sum(t["order_count"] for t in trend) == len(purchases)
+
+    # Supplier performance sorted desc by total_spend with no Cartesian fan-out
+    sup_perf = data["supplier_performance"]
+    assert len(sup_perf) == len(suppliers)
+    assert [s["total_spend"] for s in sup_perf] == sorted(
+        [s["total_spend"] for s in sup_perf], reverse=True
+    )
+    assert round(sum(s["total_spend"] for s in sup_perf), 2) == expected_spend
+    assert sum(s["order_count"] for s in sup_perf) == len(purchases)
+    assert sum(s["product_count"] for s in sup_perf) == len(products)
+
+    # Stock coverage returns bottom 6 ascending by fill_pct
+    coverage = data["stock_coverage"]
+    assert len(coverage) == 6
+    assert [c["fill_pct"] for c in coverage] == sorted(c["fill_pct"] for c in coverage)
+    assert coverage[0]["fill_pct"] == 0.0
+    assert coverage[0]["status"] == "out_of_stock"
+
+
+def test_analytics_range_and_category_filtering(client: TestClient):
+    today = datetime.now(timezone.utc).date()
+    d_recent = today.isoformat()
+    d_mid = (today - timedelta(days=45)).isoformat()
+    d_old = (today - timedelta(days=120)).isoformat()
+
+    # Use a dedicated fresh category + product so range math is 100% isolated from seeded dates
+    supplier = client.get("/api/suppliers").json()["items"][0]
+    prod = client.post(
+        "/api/products",
+        json={
+            "sku": "SKU-AN-9001",
+            "name": "Telemetry Flow Meter",
+            "category": "Instrumentation",
+            "supplier_id": supplier["id"],
+            "stock_qty": 10,
+            "min_threshold": 15,
+            "target_stock": 50,
+            "unit_cost": 100.0,
+            "bay_code": "A-02",
+            "shelf_level": 2,
+        },
+    ).json()
+
+    for idx, (pdate, qty, cost) in enumerate(
+        [(d_recent, 2, 100.0), (d_mid, 3, 100.0), (d_old, 5, 100.0)], start=1
+    ):
+        res = client.post(
+            "/api/purchase-records",
+            json={
+                "po_number": f"PO-AN-00{idx}",
+                "product_id": prod["id"],
+                "supplier_id": supplier["id"],
+                "quantity": qty,
+                "unit_cost": cost,
+                "purchase_date": pdate,
+            },
+        )
+        assert res.status_code == 201
+
+    a_30 = client.get("/api/analytics?range=30d&category=Instrumentation").json()
+    a_90 = client.get("/api/analytics?range=90d&category=Instrumentation").json()
+    a_all = client.get("/api/analytics?range=all&category=Instrumentation").json()
+
+    assert a_30["summary"]["total_purchase_spend"] == 200.0
+    assert len(a_30["purchase_trend"]) == 1
+    assert a_30["purchase_trend"][0]["period"] == d_recent
+
+    assert a_90["summary"]["total_purchase_spend"] == 500.0
+    assert [p["period"] for p in a_90["purchase_trend"]] == [d_mid, d_recent]
+
+    assert a_all["summary"]["total_purchase_spend"] == 1000.0
+    assert [p["period"] for p in a_all["purchase_trend"]] == [d_old, d_mid, d_recent]
+
+    # Category filter scopes valuation, coverage, and status breakdown
+    assert len(a_all["category_valuation"]) == 1
+    assert a_all["category_valuation"][0]["category"] == "Instrumentation"
+    # Stock started at 10 + (2 + 3 + 5) = 20 (> min_threshold 15 => in_stock)
+    assert a_all["summary"]["total_units"] == 20
+    assert a_all["summary"]["total_inventory_value"] == 2000.0
+    assert a_all["summary"]["stock_health_pct"] == 100.0
+    assert a_all["summary"]["avg_lead_time_days"] == float(supplier["lead_time_days"])
+    assert len(a_all["stock_coverage"]) == 1
+    assert a_all["stock_coverage"][0]["sku"] == "SKU-AN-9001"
+    assert a_all["stock_coverage"][0]["fill_pct"] == 40.0
+    assert "Instrumentation" in a_all["categories"]
+
+    # Nonexistent category returns clean zeros and empty lists (200 OK)
+    missing_cat = client.get("/api/analytics?category=NonexistentCategory")
+    assert missing_cat.status_code == 200
+    mc = missing_cat.json()
+    assert mc["summary"]["total_inventory_value"] == 0.0
+    assert mc["summary"]["stock_health_pct"] == 0.0
+    assert mc["category_valuation"] == []
+    assert mc["purchase_trend"] == []
+    assert mc["stock_coverage"] == []
+
+    # Invalid range parameter is rejected with 422
+    assert client.get("/api/analytics?range=7d").status_code == 422
+
+
+def test_analytics_realtime_recalculation_after_crud(client: TestClient):
+    before = client.get("/api/analytics").json()
+
+    # Pick an out-of-stock seeded product (SKU-11005: stock 0, min 10, target 35, unit_cost 64.0)
+    prod = client.get("/api/products?search=SKU-11005").json()["items"][0]
+    assert prod["stock_qty"] == 0
+
+    # 1. Record a purchase of 25 units -> stock becomes 25 (in_stock), spend increases by 25 * 64 = 1600
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    po_res = client.post(
+        "/api/purchase-records",
+        json={
+            "po_number": "PO-LIVE-001",
+            "product_id": prod["id"],
+            "supplier_id": prod["supplier_id"],
+            "quantity": 25,
+            "unit_cost": 64.0,
+            "purchase_date": today_iso,
+        },
+    )
+    assert po_res.status_code == 201
+
+    after_po = client.get("/api/analytics").json()
+    assert after_po["summary"]["total_units"] == before["summary"]["total_units"] + 25
+    assert after_po["summary"]["total_inventory_value"] == round(
+        before["summary"]["total_inventory_value"] + 25 * 64.0, 2
+    )
+    assert after_po["summary"]["total_purchase_spend"] == round(
+        before["summary"]["total_purchase_spend"] + 1600.0, 2
+    )
+    assert after_po["status_breakdown"]["in_stock"]["count"] == (
+        before["status_breakdown"]["in_stock"]["count"] + 1
+    )
+    assert after_po["status_breakdown"]["out_of_stock"]["count"] == (
+        before["status_breakdown"]["out_of_stock"]["count"] - 1
+    )
+    assert after_po["summary"]["stock_health_pct"] > before["summary"]["stock_health_pct"]
+    assert any(pt["period"] == today_iso for pt in after_po["purchase_trend"])
+
+    # 2. Manually update product stock down to 5 (low_stock) via PUT /api/products/{id}
+    upd = client.put(f"/api/products/{prod['id']}", json={"stock_qty": 5})
+    assert upd.status_code == 200
+
+    after_put = client.get("/api/analytics").json()
+    assert after_put["summary"]["total_units"] == after_po["summary"]["total_units"] - 20
+    assert after_put["summary"]["total_inventory_value"] == round(
+        after_po["summary"]["total_inventory_value"] - 20 * 64.0, 2
+    )
+    assert after_put["status_breakdown"]["low_stock"]["count"] == (
+        after_po["status_breakdown"]["low_stock"]["count"] + 1
+    )
+    assert after_put["status_breakdown"]["in_stock"]["count"] == (
+        after_po["status_breakdown"]["in_stock"]["count"] - 1
+    )
+
+
+def test_analytics_empty_database_safety(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # Initialize an isolated empty database without running seed_if_empty
+    empty_db = tmp_path / "empty_inventory.db"
+    monkeypatch.setenv("STOCX_DB_PATH", str(empty_db))
+    init_db()
+
+    # Use TestClient without triggering lifespan seeding (DB already initialized & empty)
+    empty_client = TestClient(app)
+    for query in ("", "?range=30d", "?range=90d&category=Automation"):
+        res = empty_client.get(f"/api/analytics{query}")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["summary"] == {
+            "total_inventory_value": 0.0,
+            "total_units": 0,
+            "stock_health_pct": 0.0,
+            "avg_lead_time_days": 0.0,
+            "total_purchase_spend": 0.0,
+        }
+        assert body["status_breakdown"] == {
+            "in_stock": {"count": 0, "units": 0},
+            "low_stock": {"count": 0, "units": 0},
+            "out_of_stock": {"count": 0, "units": 0},
+        }
+        assert body["category_valuation"] == []
+        assert body["purchase_trend"] == []
+        assert body["supplier_performance"] == []
+        assert body["stock_coverage"] == []
+        assert body["categories"] == []
+
+
+# ---------------------------------------------------------------------------
+# Authentication & Session Lifecycle (/api/auth/*)
+# ---------------------------------------------------------------------------
+
+
+def test_auth_login_me_logout_flow(client: TestClient):
+    # Unauthenticated /me returns 401
+    assert client.get("/api/auth/me").status_code == 401
+
+    # Wrong password returns 401 and does not set session cookie
+    bad_login = client.post(
+        "/api/auth/login",
+        json={"email": DEFAULT_ADMIN_EMAIL, "password": "wrong-password"},
+    )
+    assert bad_login.status_code == 401
+    assert SESSION_COOKIE_NAME not in bad_login.cookies
+    assert "invalid" in bad_login.json()["detail"].lower()
+
+    # Valid seeded admin login returns 200, sets HttpOnly SameSite=Lax cookie & returns user
+    ok_login = client.post(
+        "/api/auth/login",
+        json={"email": DEFAULT_ADMIN_EMAIL.upper(), "password": DEFAULT_ADMIN_PASSWORD},
+    )
+    assert ok_login.status_code == 200
+    body = ok_login.json()
+    assert body["user"]["email"] == DEFAULT_ADMIN_EMAIL
+    assert body["user"]["full_name"] == "Alex Rivera"
+    assert body["user"]["role"] == "Operations Manager"
+    assert isinstance(body["user"]["id"], int)
+
+    set_cookie_header = ok_login.headers.get("set-cookie", "").lower()
+    assert f"{SESSION_COOKIE_NAME}=" in set_cookie_header
+    assert "httponly" in set_cookie_header
+    assert "samesite=lax" in set_cookie_header
+
+    # Authenticated /me returns matching user
+    me_res = client.get("/api/auth/me")
+    assert me_res.status_code == 200
+    assert me_res.json()["user"] == body["user"]
+
+    # Logout deletes session and clears cookie
+    logout_res = client.post("/api/auth/logout")
+    assert logout_res.status_code == 200
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_auth_register_validation_and_duplicate_conflict(client: TestClient):
+    # Validation rejections (invalid email, short password, blank name)
+    for bad_payload in [
+        {"full_name": "Jordan Patel", "email": "not-an-email", "password": "password123"},
+        {"full_name": "Jordan Patel", "email": "jordan@stocx.io", "password": "123"},
+        {"full_name": "   ", "email": "jordan@stocx.io", "password": "password123"},
+    ]:
+        assert client.post("/api/auth/register", json=bad_payload).status_code == 422
+
+    # Register new user -> 201 Created + active session cookie
+    reg_res = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Jordan Patel",
+            "email": "Jordan.Patel@Stocx.io",
+            "password": "secure-password",
+            "role": "Warehouse Lead",
+        },
+    )
+    assert reg_res.status_code == 201
+    user = reg_res.json()["user"]
+    assert user["full_name"] == "Jordan Patel"
+    assert user["email"] == "jordan.patel@stocx.io"
+    assert user["role"] == "Warehouse Lead"
+
+    me_res = client.get("/api/auth/me")
+    assert me_res.status_code == 200
+    assert me_res.json()["user"]["email"] == "jordan.patel@stocx.io"
+
+    # Duplicate email (case-insensitive) -> 409 Conflict
+    dup_res = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Duplicate User",
+            "email": "JORDAN.PATEL@STOCX.IO",
+            "password": "another-password",
+        },
+    )
+    assert dup_res.status_code == 409
+    assert "already exists" in dup_res.json()["detail"].lower()
+
+    # Log out and log back in with newly registered credentials
+    assert client.post("/api/auth/logout").status_code == 200
+    assert client.get("/api/auth/me").status_code == 401
+
+    relogin = client.post(
+        "/api/auth/login",
+        json={"email": "jordan.patel@stocx.io", "password": "secure-password"},
+    )
+    assert relogin.status_code == 200
+    assert relogin.json()["user"]["id"] == user["id"]
+
+
+def test_auth_expired_session_rejected(client: TestClient):
+    login_res = client.post(
+        "/api/auth/login",
+        json={"email": DEFAULT_ADMIN_EMAIL, "password": DEFAULT_ADMIN_PASSWORD},
+    )
+    assert login_res.status_code == 200
+    token = client.cookies.get(SESSION_COOKIE_NAME)
+    assert token
+
+    # Backdate session expiry in SQLite to simulate expiration
+    past_iso = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with db_transaction() as conn:
+        conn.execute(
+            "UPDATE sessions SET expires_at = ? WHERE token = ?",
+            (past_iso, token),
+        )
+
+    assert client.get("/api/auth/me").status_code == 401
+
+    # Expired session row should be pruned
+    with db_transaction() as conn:
+        remaining = conn.execute(
+            "SELECT COUNT(*) FROM sessions WHERE token = ?", (token,)
+        ).fetchone()[0]
+    assert remaining == 0

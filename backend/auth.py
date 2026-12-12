@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Response
+from fastapi import Request, Response
 
 PBKDF2_ALGORITHM = "sha256"
 PBKDF2_ITERATIONS = 100_000
@@ -85,24 +85,35 @@ def create_session_row(
     return token, expires_at
 
 
-def set_session_cookie(response: Response, token: str) -> None:
+def is_https_request(request: Request | None) -> bool:
+    """Return True when the incoming request arrived over HTTPS (direct or proxied)."""
+    if request is None:
+        return False
+    forwarded_proto = request.headers.get("x-forwarded-proto", "")
+    if forwarded_proto.split(",")[0].strip().lower() == "https":
+        return True
+    return request.url.scheme == "https"
+
+
+def set_session_cookie(response: Response, token: str, secure: bool = False) -> None:
     """Attach the HttpOnly SameSite=Lax session cookie to an HTTP response."""
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
         samesite="lax",
-        secure=False,
+        secure=secure,
         max_age=SESSION_TTL_DAYS * 86400,
         path="/",
     )
 
 
-def clear_session_cookie(response: Response) -> None:
+def clear_session_cookie(response: Response, secure: bool = False) -> None:
     """Clear the session cookie on logout."""
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
         path="/",
         samesite="lax",
         httponly=True,
+        secure=secure,
     )

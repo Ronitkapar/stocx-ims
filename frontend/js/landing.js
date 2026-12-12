@@ -1100,14 +1100,15 @@ async function init() {
   wireEvents();
   updateScrollChoreography();
 
-  const [userResult] = await Promise.allSettled([
-    getCurrentUser(),
-    loadLiveSummary(),
-  ]);
-
-  if (userResult.status === "fulfilled") {
-    state.user = userResult.value;
+  try {
+    const user = await getCurrentUser();
+    state.user = user;
     syncAuthButtons();
+    if (user) {
+      await loadLiveSummary();
+    }
+  } catch (_err) {
+    // Ignore transient auth check errors on landing page
   }
 
   const params = new URLSearchParams(window.location.search);

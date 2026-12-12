@@ -58,6 +58,7 @@ async function request(path, options = {}) {
   try {
     response = await fetch(path, {
       credentials: "same-origin",
+      cache: "no-store",
       ...options,
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -73,6 +74,9 @@ async function request(path, options = {}) {
   }
 
   if (!response.ok) {
+    if (response.status === 401 && window.location.pathname.startsWith("/app")) {
+      window.location.replace("/?login=1");
+    }
     throw parseFastApiError(response.status, body);
   }
 

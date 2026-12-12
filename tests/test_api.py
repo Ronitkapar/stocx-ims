@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,12 +22,23 @@ from backend.seed import DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD, seed_if_em
 
 
 @pytest.fixture()
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Provide a TestClient backed by a fresh, isolated temporary SQLite database."""
+def anon_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Provide an unauthenticated TestClient backed by a fresh, isolated temporary SQLite DB."""
     db_file = tmp_path / "test_inventory.db"
     monkeypatch.setenv("STOCX_DB_PATH", str(db_file))
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture()
+def client(anon_client: TestClient):
+    """Provide a TestClient authenticated as the seeded demo admin user."""
+    res = anon_client.post(
+        "/api/auth/login",
+        json={"email": DEFAULT_ADMIN_EMAIL, "password": DEFAULT_ADMIN_PASSWORD},
+    )
+    assert res.status_code == 200
+    yield anon_client
 
 
 # ---------------------------------------------------------------------------
@@ -58,10 +71,27 @@ def test_dashboard_summary_accuracy(client: TestClient):
     assert summary["active_suppliers"] == 5
     # 3 low_stock + 2 out_of_stock = 5
     assert summary["low_stock_count"] == 5
+    assert summary["out_of_stock_count"] == 2
+
+    products = client.get("/api/products?limit=100").json()["items"]
+    expected_units = sum(p["stock_qty"] for p in products)
+    expected_inv_value = round(sum(round(p["stock_qty"] * p["unit_cost"], 2) for p in products), 2)
+    assert summary["total_units"] == expected_units
+    assert summary["total_inventory_value"] == expected_inv_value
 
     purchases = client.get("/api/purchase-records").json()["items"]
     expected_total = round(sum(po["total_cost"] for po in purchases), 2)
     assert summary["total_purchases_value"] == expected_total
+
+
+def test_seeded_stock_history_sums_to_stock_qty(client: TestClient):
+    products = client.get("/api/products?limit=100").json()["items"]
+    for p in products:
+        detail = client.get(f"/api/products/{p['id']}").json()
+        history = detail["stock_history"]
+        assert sum(h["change_amount"] for h in history) == p["stock_qty"]
+        if history:
+            assert history[0]["resulting_qty"] == p["stock_qty"]
 
 
 def test_static_frontend_and_api_404(client: TestClient):
@@ -716,6 +746,15 @@ def test_analytics_empty_database_safety(tmp_path: Path, monkeypatch: pytest.Mon
 
     # Use TestClient without triggering lifespan seeding (DB already initialized & empty)
     empty_client = TestClient(app)
+    reg = empty_client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Empty Test",
+            "email": "empty@stocx.io",
+            "password": "password123",
+        },
+    )
+    assert reg.status_code == 201
     for query in ("", "?range=30d", "?range=90d&category=Automation"):
         res = empty_client.get(f"/api/analytics{query}")
         assert res.status_code == 200
@@ -744,12 +783,12 @@ def test_analytics_empty_database_safety(tmp_path: Path, monkeypatch: pytest.Mon
 # ---------------------------------------------------------------------------
 
 
-def test_auth_login_me_logout_flow(client: TestClient):
+def test_auth_login_me_logout_flow(anon_client: TestClient):
     # Unauthenticated /me returns 401
-    assert client.get("/api/auth/me").status_code == 401
+    assert anon_client.get("/api/auth/me").status_code == 401
 
     # Wrong password returns 401 and does not set session cookie
-    bad_login = client.post(
+    bad_login = anon_client.post(
         "/api/auth/login",
         json={"email": DEFAULT_ADMIN_EMAIL, "password": "wrong-password"},
     )
@@ -758,7 +797,7 @@ def test_auth_login_me_logout_flow(client: TestClient):
     assert "invalid" in bad_login.json()["detail"].lower()
 
     # Valid seeded admin login returns 200, sets HttpOnly SameSite=Lax cookie & returns user
-    ok_login = client.post(
+    ok_login = anon_client.post(
         "/api/auth/login",
         json={"email": DEFAULT_ADMIN_EMAIL.upper(), "password": DEFAULT_ADMIN_PASSWORD},
     )
@@ -775,27 +814,27 @@ def test_auth_login_me_logout_flow(client: TestClient):
     assert "samesite=lax" in set_cookie_header
 
     # Authenticated /me returns matching user
-    me_res = client.get("/api/auth/me")
+    me_res = anon_client.get("/api/auth/me")
     assert me_res.status_code == 200
     assert me_res.json()["user"] == body["user"]
 
     # Logout deletes session and clears cookie
-    logout_res = client.post("/api/auth/logout")
+    logout_res = anon_client.post("/api/auth/logout")
     assert logout_res.status_code == 200
-    assert client.get("/api/auth/me").status_code == 401
+    assert anon_client.get("/api/auth/me").status_code == 401
 
 
-def test_auth_register_validation_and_duplicate_conflict(client: TestClient):
+def test_auth_register_validation_and_duplicate_conflict(anon_client: TestClient):
     # Validation rejections (invalid email, short password, blank name)
     for bad_payload in [
         {"full_name": "Jordan Patel", "email": "not-an-email", "password": "password123"},
         {"full_name": "Jordan Patel", "email": "jordan@stocx.io", "password": "123"},
         {"full_name": "   ", "email": "jordan@stocx.io", "password": "password123"},
     ]:
-        assert client.post("/api/auth/register", json=bad_payload).status_code == 422
+        assert anon_client.post("/api/auth/register", json=bad_payload).status_code == 422
 
     # Register new user -> 201 Created + active session cookie
-    reg_res = client.post(
+    reg_res = anon_client.post(
         "/api/auth/register",
         json={
             "full_name": "Jordan Patel",
@@ -810,12 +849,12 @@ def test_auth_register_validation_and_duplicate_conflict(client: TestClient):
     assert user["email"] == "jordan.patel@stocx.io"
     assert user["role"] == "Warehouse Lead"
 
-    me_res = client.get("/api/auth/me")
+    me_res = anon_client.get("/api/auth/me")
     assert me_res.status_code == 200
     assert me_res.json()["user"]["email"] == "jordan.patel@stocx.io"
 
     # Duplicate email (case-insensitive) -> 409 Conflict
-    dup_res = client.post(
+    dup_res = anon_client.post(
         "/api/auth/register",
         json={
             "full_name": "Duplicate User",
@@ -827,10 +866,10 @@ def test_auth_register_validation_and_duplicate_conflict(client: TestClient):
     assert "already exists" in dup_res.json()["detail"].lower()
 
     # Log out and log back in with newly registered credentials
-    assert client.post("/api/auth/logout").status_code == 200
-    assert client.get("/api/auth/me").status_code == 401
+    assert anon_client.post("/api/auth/logout").status_code == 200
+    assert anon_client.get("/api/auth/me").status_code == 401
 
-    relogin = client.post(
+    relogin = anon_client.post(
         "/api/auth/login",
         json={"email": "jordan.patel@stocx.io", "password": "secure-password"},
     )
@@ -838,13 +877,13 @@ def test_auth_register_validation_and_duplicate_conflict(client: TestClient):
     assert relogin.json()["user"]["id"] == user["id"]
 
 
-def test_auth_expired_session_rejected(client: TestClient):
-    login_res = client.post(
+def test_auth_expired_session_rejected(anon_client: TestClient):
+    login_res = anon_client.post(
         "/api/auth/login",
         json={"email": DEFAULT_ADMIN_EMAIL, "password": DEFAULT_ADMIN_PASSWORD},
     )
     assert login_res.status_code == 200
-    token = client.cookies.get(SESSION_COOKIE_NAME)
+    token = anon_client.cookies.get(SESSION_COOKIE_NAME)
     assert token
 
     # Backdate session expiry in SQLite to simulate expiration
@@ -855,7 +894,7 @@ def test_auth_expired_session_rejected(client: TestClient):
             (past_iso, token),
         )
 
-    assert client.get("/api/auth/me").status_code == 401
+    assert anon_client.get("/api/auth/me").status_code == 401
 
     # Expired session row should be pruned
     with db_transaction() as conn:
@@ -863,3 +902,290 @@ def test_auth_expired_session_rejected(client: TestClient):
             "SELECT COUNT(*) FROM sessions WHERE token = ?", (token,)
         ).fetchone()[0]
     assert remaining == 0
+
+
+# ---------------------------------------------------------------------------
+# Multi-Tenant Isolation, Health, Amount Reconciliation & Legacy Migration
+# ---------------------------------------------------------------------------
+
+
+def test_health_and_unauthenticated_data_routes_rejected(anon_client: TestClient):
+    health = anon_client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok"}
+    assert health.headers.get("cache-control") == "no-store"
+
+    for method, path in [
+        ("GET", "/api/dashboard/summary"),
+        ("GET", "/api/analytics"),
+        ("GET", "/api/products"),
+        ("POST", "/api/products"),
+        ("GET", "/api/suppliers"),
+        ("POST", "/api/suppliers"),
+        ("GET", "/api/purchase-records"),
+        ("POST", "/api/purchase-records"),
+    ]:
+        res = anon_client.request(method, path)
+        assert res.status_code == 401, f"{method} {path}"
+
+
+def test_new_user_starts_with_zero_demo_data_and_full_reconciliation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    db_file = tmp_path / "isolation.db"
+    monkeypatch.setenv("STOCX_DB_PATH", str(db_file))
+
+    with TestClient(app) as user_a:
+        reg_a = user_a.post(
+            "/api/auth/register",
+            json={
+                "full_name": "User A",
+                "email": "usera@example.com",
+                "password": "password123",
+            },
+        )
+        assert reg_a.status_code == 201
+
+        # Brand-new account must have ZERO demo data
+        assert user_a.get("/api/suppliers").json() == {"items": [], "total": 0}
+        assert user_a.get("/api/products").json()["total"] == 0
+        assert user_a.get("/api/purchase-records").json() == {"items": [], "total": 0}
+        assert user_a.get("/api/dashboard/summary").json() == {
+            "total_products": 0,
+            "total_units": 0,
+            "low_stock_count": 0,
+            "out_of_stock_count": 0,
+            "active_suppliers": 0,
+            "total_inventory_value": 0.0,
+            "total_purchases_value": 0.0,
+        }
+
+        # Create supplier -> product -> purchase -> edit -> delete -> verify every dollar & unit
+        sup = user_a.post(
+            "/api/suppliers",
+            json={"name": "Apex Tech Systems", "lead_time_days": 5},
+        )
+        assert sup.status_code == 201
+        sup_id = sup.json()["id"]
+
+        prod = user_a.post(
+            "/api/products",
+            json={
+                "sku": "SKU-10412",  # Same SKU as demo admin's product must be allowed!
+                "name": "Precision Motor",
+                "category": "Motion",
+                "supplier_id": sup_id,
+                "stock_qty": 3,
+                "min_threshold": 5,
+                "target_stock": 20,
+                "unit_cost": 19.99,
+                "bay_code": "A-01",
+                "shelf_level": 1,
+            },
+        )
+        assert prod.status_code == 201
+        prod_id = prod.json()["id"]
+
+        s1 = user_a.get("/api/dashboard/summary").json()
+        assert s1["total_products"] == 1
+        assert s1["total_units"] == 3
+        assert s1["low_stock_count"] == 1
+        assert s1["active_suppliers"] == 1
+        assert s1["total_inventory_value"] == 59.97
+        assert s1["total_purchases_value"] == 0.0
+
+        # Record purchase (+7 units at $0.33 => total_cost = 2.31; stock = 10; inv_val = 10 * 19.99 = 199.90)
+        today_iso = datetime.now(timezone.utc).date().isoformat()
+        po = user_a.post(
+            "/api/purchase-records",
+            json={
+                "po_number": "PO-2026-0101",
+                "product_id": prod_id,
+                "supplier_id": sup_id,
+                "quantity": 7,
+                "unit_cost": 0.33,
+                "purchase_date": today_iso,
+            },
+        )
+        assert po.status_code == 201
+        po_id = po.json()["id"]
+        assert po.json()["total_cost"] == 2.31
+
+        s2 = user_a.get("/api/dashboard/summary").json()
+        assert s2["total_units"] == 10
+        assert s2["low_stock_count"] == 0
+        assert s2["total_inventory_value"] == 199.90
+        assert s2["total_purchases_value"] == 2.31
+
+        a2 = user_a.get("/api/analytics").json()
+        assert a2["summary"]["total_inventory_value"] == 199.90
+        assert a2["summary"]["total_purchase_spend"] == 2.31
+        assert a2["summary"]["total_units"] == 10
+
+        # Delete purchase -> stock reverts to 3, inv_val reverts to 59.97, purchases revert to 0.0
+        assert user_a.delete(f"/api/purchase-records/{po_id}").status_code == 200
+        s3 = user_a.get("/api/dashboard/summary").json()
+        assert s3["total_units"] == 3
+        assert s3["low_stock_count"] == 1
+        assert s3["total_inventory_value"] == 59.97
+        assert s3["total_purchases_value"] == 0.0
+
+        # Delete product & supplier -> returns to exact zeros
+        assert user_a.delete(f"/api/products/{prod_id}").status_code == 200
+        assert user_a.delete(f"/api/suppliers/{sup_id}").status_code == 200
+        s4 = user_a.get("/api/dashboard/summary").json()
+        assert s4["total_products"] == 0
+        assert s4["total_units"] == 0
+        assert s4["active_suppliers"] == 0
+        assert s4["total_inventory_value"] == 0.0
+        assert s4["total_purchases_value"] == 0.0
+
+
+def test_cross_tenant_idor_protection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    db_file = tmp_path / "idor.db"
+    monkeypatch.setenv("STOCX_DB_PATH", str(db_file))
+
+    with TestClient(app) as user_a, TestClient(app) as user_b:
+        user_a.post(
+            "/api/auth/register",
+            json={"full_name": "Alice", "email": "alice@example.com", "password": "password123"},
+        )
+        user_b.post(
+            "/api/auth/register",
+            json={"full_name": "Bob", "email": "bob@example.com", "password": "password123"},
+        )
+
+        sup_a = user_a.post("/api/suppliers", json={"name": "Alice Supplier"}).json()
+        prod_a = user_a.post(
+            "/api/products",
+            json={
+                "sku": "ALICE-01",
+                "name": "Alice Item",
+                "category": "CatA",
+                "supplier_id": sup_a["id"],
+                "stock_qty": 10,
+                "min_threshold": 2,
+                "target_stock": 20,
+                "unit_cost": 50.0,
+                "bay_code": "A-01",
+                "shelf_level": 1,
+            },
+        ).json()
+        po_a = user_a.post(
+            "/api/purchase-records",
+            json={
+                "po_number": "PO-ALICE-1",
+                "product_id": prod_a["id"],
+                "supplier_id": sup_a["id"],
+                "quantity": 5,
+                "unit_cost": 50.0,
+                "purchase_date": "2026-12-10",
+            },
+        ).json()
+
+        # User B cannot read, update, delete, or FK-link any of User A's records
+        assert user_b.get(f"/api/suppliers/{sup_a['id']}").status_code == 404
+        assert user_b.put(f"/api/suppliers/{sup_a['id']}", json={"name": "Hacked"}).status_code == 404
+        assert user_b.delete(f"/api/suppliers/{sup_a['id']}").status_code == 404
+
+        assert user_b.get(f"/api/products/{prod_a['id']}").status_code == 404
+        assert user_b.put(f"/api/products/{prod_a['id']}", json={"stock_qty": 999}).status_code == 404
+        assert user_b.delete(f"/api/products/{prod_a['id']}").status_code == 404
+
+        assert user_b.get(f"/api/purchase-records/{po_a['id']}").status_code == 404
+        assert user_b.put(f"/api/purchase-records/{po_a['id']}", json={"quantity": 1}).status_code == 404
+        assert user_b.delete(f"/api/purchase-records/{po_a['id']}").status_code == 404
+
+        # Cross-tenant FK link attempt
+        assert (
+            user_b.post(
+                "/api/products",
+                json={
+                    "sku": "BOB-01",
+                    "name": "Bob Item",
+                    "category": "CatB",
+                    "supplier_id": sup_a["id"],
+                    "stock_qty": 1,
+                    "min_threshold": 1,
+                    "target_stock": 10,
+                    "unit_cost": 10.0,
+                    "bay_code": "B-01",
+                    "shelf_level": 1,
+                },
+            ).status_code
+            == 404
+        )
+
+
+def test_legacy_schema_migration_preserves_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    legacy_db = tmp_path / "legacy.db"
+    monkeypatch.setenv("STOCX_DB_PATH", str(legacy_db))
+
+    conn = sqlite3.connect(str(legacy_db))
+    conn.executescript(
+        """
+        CREATE TABLE suppliers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT UNIQUE NOT NULL,
+            contact_email TEXT,
+            phone TEXT,
+            lead_time_days INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sku TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL,
+            supplier_id INTEGER NOT NULL,
+            stock_qty INTEGER NOT NULL DEFAULT 0,
+            min_threshold INTEGER NOT NULL DEFAULT 0,
+            target_stock INTEGER NOT NULL,
+            unit_cost REAL NOT NULL DEFAULT 0,
+            bay_code TEXT NOT NULL,
+            shelf_level INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE RESTRICT
+        );
+        CREATE TABLE purchase_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            po_number TEXT UNIQUE NOT NULL,
+            product_id INTEGER NOT NULL,
+            supplier_id INTEGER NOT NULL,
+            quantity INTEGER NOT NULL,
+            unit_cost REAL NOT NULL,
+            total_cost REAL NOT NULL,
+            purchase_date TEXT NOT NULL,
+            notes TEXT,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT,
+            FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE RESTRICT
+        );
+        CREATE TABLE stock_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL,
+            change_amount INTEGER NOT NULL,
+            resulting_qty INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+        );
+        INSERT INTO suppliers (name, lead_time_days, created_at) VALUES ('Legacy Vendor', 4, '2026-01-01T00:00:00Z');
+        INSERT INTO products (sku, name, category, supplier_id, stock_qty, min_threshold, target_stock, unit_cost, bay_code, shelf_level, updated_at)
+        VALUES ('LEG-001', 'Legacy Part', 'Hardware', 1, 15, 5, 30, 12.5, 'A-01', 1, '2026-01-01T00:00:00Z');
+        INSERT INTO purchase_records (po_number, product_id, supplier_id, quantity, unit_cost, total_cost, purchase_date, created_at)
+        VALUES ('PO-LEG-1', 1, 1, 15, 12.5, 187.5, '2026-01-01', '2026-01-01T00:00:00Z');
+        """
+    )
+    conn.close()
+
+    with TestClient(app) as migrated_client:
+        login = migrated_client.post(
+            "/api/auth/login",
+            json={"email": DEFAULT_ADMIN_EMAIL, "password": DEFAULT_ADMIN_PASSWORD},
+        )
+        assert login.status_code == 200
+        summary = migrated_client.get("/api/dashboard/summary").json()
+        assert summary["total_products"] == 1
+        assert summary["total_inventory_value"] == 187.5
+        assert summary["total_purchases_value"] == 187.5

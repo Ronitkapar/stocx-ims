@@ -294,15 +294,15 @@ SEED_PURCHASES = [
 
 
 def seed_if_empty() -> bool:
-    """Populate default admin user and realistic sample data idempotently."""
+    """Populate default admin user and realistic sample data idempotently for the demo account."""
     with db_transaction() as conn:
         seeded_admin = False
-        existing_admin = conn.execute(
-            "SELECT 1 FROM users WHERE LOWER(email) = ?",
+        admin_row = conn.execute(
+            "SELECT id FROM users WHERE LOWER(email) = ?",
             (DEFAULT_ADMIN_EMAIL,),
         ).fetchone()
-        if existing_admin is None:
-            conn.execute(
+        if admin_row is None:
+            cur = conn.execute(
                 """
                 INSERT INTO users (full_name, email, role, password_hash, created_at)
                 VALUES (?, ?, ?, ?, ?)
@@ -315,26 +315,46 @@ def seed_if_empty() -> bool:
                     utc_now_iso(),
                 ),
             )
+            admin_id = int(cur.lastrowid)
             seeded_admin = True
+        else:
+            admin_id = int(admin_row["id"])
 
-        supplier_count = conn.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0]
-        product_count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
+        meta_row = conn.execute(
+            "SELECT value FROM app_meta WHERE key = 'demo_seeded'"
+        ).fetchone()
+        if meta_row is not None and meta_row["value"] == "1":
+            return seeded_admin
+
+        supplier_count = conn.execute(
+            "SELECT COUNT(*) FROM suppliers WHERE user_id = ?", (admin_id,)
+        ).fetchone()[0]
+        product_count = conn.execute(
+            "SELECT COUNT(*) FROM products WHERE user_id = ?", (admin_id,)
+        ).fetchone()[0]
         if supplier_count > 0 or product_count > 0:
+            conn.execute(
+                "INSERT OR IGNORE INTO app_meta (key, value) VALUES ('demo_seeded', '1')"
+            )
             return seeded_admin
 
         supplier_ids: dict[str, int] = {}
         for name, email, phone, lead_time, created_at in SEED_SUPPLIERS:
             cur = conn.execute(
                 """
-                INSERT INTO suppliers (name, contact_email, phone, lead_time_days, created_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO suppliers (user_id, name, contact_email, phone, lead_time_days, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (name, email, phone, lead_time, created_at),
+                (admin_id, name, email, phone, lead_time, created_at),
             )
             supplier_ids[name] = int(cur.lastrowid)
 
+        po_qty_by_sku: dict[str, int] = {}
+        for _po_number, sku, _sup, quantity, _cost, _date, _notes, _created in SEED_PURCHASES:
+            po_qty_by_sku[sku] = po_qty_by_sku.get(sku, 0) + quantity
+
         product_ids: dict[str, int] = {}
-        product_final_qty: dict[str, int] = {}
+        running_qty: dict[str, int] = {}
         for (
             sku,
             name,
@@ -351,13 +371,14 @@ def seed_if_empty() -> bool:
             cur = conn.execute(
                 """
                 INSERT INTO products (
-                    sku, name, category, supplier_id, stock_qty,
+                    user_id, sku, name, category, supplier_id, stock_qty,
                     min_threshold, target_stock, unit_cost,
                     bay_code, shelf_level, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    admin_id,
                     sku,
                     name,
                     category,
@@ -373,16 +394,17 @@ def seed_if_empty() -> bool:
             )
             pid = int(cur.lastrowid)
             product_ids[sku] = pid
-            product_final_qty[sku] = stock_qty
+            opening_qty = stock_qty - po_qty_by_sku.get(sku, 0)
+            running_qty[sku] = opening_qty
 
-            # Opening inventory audit baseline
-            conn.execute(
-                """
-                INSERT INTO stock_history (product_id, change_amount, resulting_qty, reason, created_at)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (pid, stock_qty, stock_qty, "Opening Inventory Audit", "2026-10-01T08:00:00Z"),
-            )
+            if opening_qty > 0:
+                conn.execute(
+                    """
+                    INSERT INTO stock_history (product_id, change_amount, resulting_qty, reason, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (pid, opening_qty, opening_qty, "Opening Inventory Audit", "2026-10-01T08:00:00Z"),
+                )
 
         for (
             po_number,
@@ -397,15 +419,17 @@ def seed_if_empty() -> bool:
             total_cost = round(quantity * unit_cost, 2)
             pid = product_ids[sku]
             sid = supplier_ids[supplier_name]
+            running_qty[sku] += quantity
             conn.execute(
                 """
                 INSERT INTO purchase_records (
-                    po_number, product_id, supplier_id, quantity,
+                    user_id, po_number, product_id, supplier_id, quantity,
                     unit_cost, total_cost, purchase_date, notes, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    admin_id,
                     po_number,
                     pid,
                     sid,
@@ -422,7 +446,10 @@ def seed_if_empty() -> bool:
                 INSERT INTO stock_history (product_id, change_amount, resulting_qty, reason, created_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
-                (pid, quantity, product_final_qty[sku], po_number, created_at),
+                (pid, quantity, running_qty[sku], po_number, created_at),
             )
 
+        conn.execute(
+            "INSERT OR IGNORE INTO app_meta (key, value) VALUES ('demo_seeded', '1')"
+        )
         return True

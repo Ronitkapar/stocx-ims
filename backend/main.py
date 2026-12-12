@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
+import os
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +19,7 @@ from backend.auth import (
     clear_session_cookie,
     create_session_row,
     hash_password,
+    is_https_request,
     is_session_expired,
     set_session_cookie,
     verify_password,
@@ -74,13 +76,34 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+_cors_origins = [
+    origin.strip()
+    for origin in os.environ.get("STOCX_CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+
+@app.middleware("http")
+async def add_api_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/health")
+def health_check() -> dict[str, str]:
+    with db_session() as conn:
+        conn.execute("SELECT 1").fetchone()
+    return {"status": "ok"}
 
 
 # ---------------------------------------------------------------------------
@@ -137,41 +160,41 @@ def _row_to_purchase(row: sqlite3.Row) -> PurchaseRecordOut:
     )
 
 
-def _fetch_product(conn: sqlite3.Connection, product_id: int) -> sqlite3.Row | None:
+def _fetch_product(conn: sqlite3.Connection, product_id: int, user_id: int) -> sqlite3.Row | None:
     return conn.execute(
         """
         SELECT p.*, s.name AS supplier_name
         FROM products p
         JOIN suppliers s ON s.id = p.supplier_id
-        WHERE p.id = ?
+        WHERE p.id = ? AND p.user_id = ? AND s.user_id = ?
         """,
-        (product_id,),
+        (product_id, user_id, user_id),
     ).fetchone()
 
 
-def _fetch_supplier(conn: sqlite3.Connection, supplier_id: int) -> sqlite3.Row | None:
+def _fetch_supplier(conn: sqlite3.Connection, supplier_id: int, user_id: int) -> sqlite3.Row | None:
     return conn.execute(
         """
         SELECT s.*, COUNT(p.id) AS product_count
         FROM suppliers s
-        LEFT JOIN products p ON p.supplier_id = s.id
-        WHERE s.id = ?
+        LEFT JOIN products p ON p.supplier_id = s.id AND p.user_id = s.user_id
+        WHERE s.id = ? AND s.user_id = ?
         GROUP BY s.id
         """,
-        (supplier_id,),
+        (supplier_id, user_id),
     ).fetchone()
 
 
-def _fetch_purchase(conn: sqlite3.Connection, record_id: int) -> sqlite3.Row | None:
+def _fetch_purchase(conn: sqlite3.Connection, record_id: int, user_id: int) -> sqlite3.Row | None:
     return conn.execute(
         """
         SELECT pr.*, p.name AS product_name, p.sku AS sku, s.name AS supplier_name
         FROM purchase_records pr
         JOIN products p ON p.id = pr.product_id
         JOIN suppliers s ON s.id = pr.supplier_id
-        WHERE pr.id = ?
+        WHERE pr.id = ? AND pr.user_id = ?
         """,
-        (record_id,),
+        (record_id, user_id),
     ).fetchone()
 
 
@@ -202,13 +225,32 @@ def _get_authenticated_user(
     )
 
 
+def require_current_user(request: Request) -> UserOut:
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )
+
+    with db_transaction() as conn:
+        user = _get_authenticated_user(conn, token)
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired or invalid.",
+        )
+    return user
+
+
 # ---------------------------------------------------------------------------
 # Authentication (/api/auth/*)
 # ---------------------------------------------------------------------------
 
 
 @app.post("/api/auth/login", response_model=UserResponse)
-def login_user(payload: LoginRequest, response: Response) -> UserResponse:
+def login_user(payload: LoginRequest, request: Request, response: Response) -> UserResponse:
     now = utc_now_iso()
     with db_transaction() as conn:
         user_row = conn.execute(
@@ -234,7 +276,7 @@ def login_user(payload: LoginRequest, response: Response) -> UserResponse:
         )
         token, _ = create_session_row(conn, user_id, now)
 
-    set_session_cookie(response, token)
+    set_session_cookie(response, token, secure=is_https_request(request))
     return UserResponse(
         user=UserOut(
             id=user_id,
@@ -250,7 +292,7 @@ def login_user(payload: LoginRequest, response: Response) -> UserResponse:
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def register_user(payload: RegisterRequest, response: Response) -> UserResponse:
+def register_user(payload: RegisterRequest, request: Request, response: Response) -> UserResponse:
     now = utc_now_iso()
     role = payload.role or "Operations Manager"
     password_hash = hash_password(payload.password)
@@ -282,7 +324,7 @@ def register_user(payload: RegisterRequest, response: Response) -> UserResponse:
         user_id = int(cur.lastrowid)
         token, _ = create_session_row(conn, user_id, now)
 
-    set_session_cookie(response, token)
+    set_session_cookie(response, token, secure=is_https_request(request))
     return UserResponse(
         user=UserOut(
             id=user_id,
@@ -294,24 +336,8 @@ def register_user(payload: RegisterRequest, response: Response) -> UserResponse:
 
 
 @app.get("/api/auth/me", response_model=UserResponse)
-def get_current_user(request: Request) -> UserResponse:
-    token = request.cookies.get(SESSION_COOKIE_NAME)
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required.",
-        )
-
-    with db_transaction() as conn:
-        user = _get_authenticated_user(conn, token)
-
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session expired or invalid.",
-        )
-
-    return UserResponse(user=user)
+def get_current_user(current_user: UserOut = Depends(require_current_user)) -> UserResponse:
+    return UserResponse(user=current_user)
 
 
 @app.post("/api/auth/logout", response_model=LogoutResponse)
@@ -321,7 +347,7 @@ def logout_user(request: Request, response: Response) -> LogoutResponse:
         with db_transaction() as conn:
             conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
 
-    clear_session_cookie(response)
+    clear_session_cookie(response, secure=is_https_request(request))
     return LogoutResponse(message="Signed out successfully.")
 
 
@@ -331,21 +357,40 @@ def logout_user(request: Request, response: Response) -> LogoutResponse:
 
 
 @app.get("/api/dashboard/summary", response_model=DashboardSummaryOut)
-def get_dashboard_summary() -> DashboardSummaryOut:
+def get_dashboard_summary(
+    current_user: UserOut = Depends(require_current_user),
+) -> DashboardSummaryOut:
+    uid = current_user.id
     with db_session() as conn:
-        total_products = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
-        low_stock_count = conn.execute(
-            "SELECT COUNT(*) FROM products WHERE stock_qty <= min_threshold OR stock_qty <= 0"
+        prod_row = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_products,
+                COALESCE(SUM(stock_qty), 0) AS total_units,
+                COALESCE(SUM(CASE WHEN stock_qty <= min_threshold OR stock_qty <= 0 THEN 1 ELSE 0 END), 0) AS low_stock_count,
+                COALESCE(SUM(CASE WHEN stock_qty <= 0 THEN 1 ELSE 0 END), 0) AS out_of_stock_count,
+                COALESCE(ROUND(SUM(ROUND(stock_qty * unit_cost, 2)), 2), 0.0) AS total_inventory_value
+            FROM products
+            WHERE user_id = ?
+            """,
+            (uid,),
+        ).fetchone()
+        active_suppliers = conn.execute(
+            "SELECT COUNT(*) FROM suppliers WHERE user_id = ?",
+            (uid,),
         ).fetchone()[0]
-        active_suppliers = conn.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0]
         total_purchases_value = conn.execute(
-            "SELECT COALESCE(ROUND(SUM(total_cost), 2), 0.0) FROM purchase_records"
+            "SELECT COALESCE(ROUND(SUM(total_cost), 2), 0.0) FROM purchase_records WHERE user_id = ?",
+            (uid,),
         ).fetchone()[0]
 
     return DashboardSummaryOut(
-        total_products=int(total_products),
-        low_stock_count=int(low_stock_count),
+        total_products=int(prod_row["total_products"]),
+        total_units=int(prod_row["total_units"]),
+        low_stock_count=int(prod_row["low_stock_count"]),
+        out_of_stock_count=int(prod_row["out_of_stock_count"]),
         active_suppliers=int(active_suppliers),
+        total_inventory_value=round(float(prod_row["total_inventory_value"]), 2),
         total_purchases_value=round(float(total_purchases_value), 2),
     )
 
@@ -354,9 +399,15 @@ def get_dashboard_summary() -> DashboardSummaryOut:
 def get_analytics(
     range_window: Literal["30d", "90d", "all"] = Query(default="all", alias="range"),
     category: str | None = Query(default=None),
+    current_user: UserOut = Depends(require_current_user),
 ) -> AnalyticsResponse:
     with db_session() as conn:
-        raw = query_analytics(conn, range_window=range_window, category=category)
+        raw = query_analytics(
+            conn,
+            user_id=current_user.id,
+            range_window=range_window,
+            category=category,
+        )
 
     return AnalyticsResponse(
         summary=AnalyticsSummaryOut(**raw["summary"]),
@@ -400,9 +451,11 @@ def list_products(
     ),
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=10, ge=1, le=500),
+    current_user: UserOut = Depends(require_current_user),
 ) -> ProductListResponse:
-    clauses: list[str] = []
-    params: list[object] = []
+    uid = current_user.id
+    clauses: list[str] = ["p.user_id = ?", "s.user_id = ?"]
+    params: list[object] = [uid, uid]
 
     if search and search.strip():
         pattern = f"%{search.strip().lower()}%"
@@ -427,7 +480,7 @@ def list_products(
     elif stock_status == "in_stock":
         clauses.append("p.stock_qty > p.min_threshold")
 
-    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    where_sql = f"WHERE {' AND '.join(clauses)}"
     offset = (page - 1) * limit
 
     with db_session() as conn:
@@ -456,7 +509,8 @@ def list_products(
         categories = [
             row[0]
             for row in conn.execute(
-                "SELECT DISTINCT category FROM products ORDER BY category ASC"
+                "SELECT DISTINCT category FROM products WHERE user_id = ? ORDER BY category ASC",
+                (uid,),
             ).fetchall()
         ]
 
@@ -472,9 +526,12 @@ def list_products(
 
 
 @app.get("/api/products/{product_id}", response_model=ProductDetailOut)
-def get_product(product_id: int) -> ProductDetailOut:
+def get_product(
+    product_id: int,
+    current_user: UserOut = Depends(require_current_user),
+) -> ProductDetailOut:
     with db_session() as conn:
-        row = _fetch_product(conn, product_id)
+        row = _fetch_product(conn, product_id, current_user.id)
         if row is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -507,11 +564,16 @@ def get_product(product_id: int) -> ProductDetailOut:
 
 
 @app.post("/api/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
-def create_product(payload: ProductCreate) -> ProductOut:
+def create_product(
+    payload: ProductCreate,
+    current_user: UserOut = Depends(require_current_user),
+) -> ProductOut:
+    uid = current_user.id
     now = utc_now_iso()
     with db_transaction() as conn:
         supplier = conn.execute(
-            "SELECT id FROM suppliers WHERE id = ?", (payload.supplier_id,)
+            "SELECT id FROM suppliers WHERE id = ? AND user_id = ?",
+            (payload.supplier_id, uid),
         ).fetchone()
         if supplier is None:
             raise HTTPException(
@@ -523,13 +585,14 @@ def create_product(payload: ProductCreate) -> ProductOut:
             cur = conn.execute(
                 """
                 INSERT INTO products (
-                    sku, name, category, supplier_id, stock_qty,
+                    user_id, sku, name, category, supplier_id, stock_qty,
                     min_threshold, target_stock, unit_cost,
                     bay_code, shelf_level, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    uid,
                     payload.sku,
                     payload.name,
                     payload.category,
@@ -559,19 +622,25 @@ def create_product(payload: ProductCreate) -> ProductOut:
                 (product_id, payload.stock_qty, payload.stock_qty, "Initial Stock", now),
             )
 
-        created = _fetch_product(conn, product_id)
+        created = _fetch_product(conn, product_id, uid)
         assert created is not None
         return _row_to_product(created)
 
 
 @app.put("/api/products/{product_id}", response_model=ProductOut)
-def update_product(product_id: int, payload: ProductUpdate) -> ProductOut:
+def update_product(
+    product_id: int,
+    payload: ProductUpdate,
+    current_user: UserOut = Depends(require_current_user),
+) -> ProductOut:
+    uid = current_user.id
     updates = payload.model_dump(exclude_unset=True)
     now = utc_now_iso()
 
     with db_transaction() as conn:
         existing = conn.execute(
-            "SELECT * FROM products WHERE id = ?", (product_id,)
+            "SELECT * FROM products WHERE id = ? AND user_id = ?",
+            (product_id, uid),
         ).fetchone()
         if existing is None:
             raise HTTPException(
@@ -593,7 +662,8 @@ def update_product(product_id: int, payload: ProductUpdate) -> ProductOut:
         }
 
         supplier = conn.execute(
-            "SELECT id FROM suppliers WHERE id = ?", (merged["supplier_id"],)
+            "SELECT id FROM suppliers WHERE id = ? AND user_id = ?",
+            (merged["supplier_id"], uid),
         ).fetchone()
         if supplier is None:
             raise HTTPException(
@@ -608,7 +678,7 @@ def update_product(product_id: int, payload: ProductUpdate) -> ProductOut:
                 SET sku = ?, name = ?, category = ?, supplier_id = ?, stock_qty = ?,
                     min_threshold = ?, target_stock = ?, unit_cost = ?,
                     bay_code = ?, shelf_level = ?, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND user_id = ?
                 """,
                 (
                     merged["sku"],
@@ -623,6 +693,7 @@ def update_product(product_id: int, payload: ProductUpdate) -> ProductOut:
                     merged["shelf_level"],
                     now,
                     product_id,
+                    uid,
                 ),
             )
         except sqlite3.IntegrityError as exc:
@@ -642,16 +713,21 @@ def update_product(product_id: int, payload: ProductUpdate) -> ProductOut:
                 (product_id, new_qty - old_qty, new_qty, "Manual Adjustment", now),
             )
 
-        updated = _fetch_product(conn, product_id)
+        updated = _fetch_product(conn, product_id, uid)
         assert updated is not None
         return _row_to_product(updated)
 
 
 @app.delete("/api/products/{product_id}", response_model=DeleteResponse)
-def delete_product(product_id: int) -> DeleteResponse:
+def delete_product(
+    product_id: int,
+    current_user: UserOut = Depends(require_current_user),
+) -> DeleteResponse:
+    uid = current_user.id
     with db_transaction() as conn:
         existing = conn.execute(
-            "SELECT id, sku FROM products WHERE id = ?", (product_id,)
+            "SELECT id, sku FROM products WHERE id = ? AND user_id = ?",
+            (product_id, uid),
         ).fetchone()
         if existing is None:
             raise HTTPException(
@@ -661,8 +737,8 @@ def delete_product(product_id: int) -> DeleteResponse:
 
         linked_po_count = int(
             conn.execute(
-                "SELECT COUNT(*) FROM purchase_records WHERE product_id = ?",
-                (product_id,),
+                "SELECT COUNT(*) FROM purchase_records WHERE product_id = ? AND user_id = ?",
+                (product_id, uid),
             ).fetchone()[0]
         )
         if linked_po_count > 0:
@@ -675,7 +751,10 @@ def delete_product(product_id: int) -> DeleteResponse:
             )
 
         try:
-            conn.execute("DELETE FROM products WHERE id = ?", (product_id,))
+            conn.execute(
+                "DELETE FROM products WHERE id = ? AND user_id = ?",
+                (product_id, uid),
+            )
         except sqlite3.IntegrityError as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -694,9 +773,13 @@ def delete_product(product_id: int) -> DeleteResponse:
 
 
 @app.get("/api/suppliers", response_model=SupplierListResponse)
-def list_suppliers(search: str | None = Query(default=None)) -> SupplierListResponse:
-    clauses: list[str] = []
-    params: list[object] = []
+def list_suppliers(
+    search: str | None = Query(default=None),
+    current_user: UserOut = Depends(require_current_user),
+) -> SupplierListResponse:
+    uid = current_user.id
+    clauses: list[str] = ["s.user_id = ?"]
+    params: list[object] = [uid]
 
     if search and search.strip():
         pattern = f"%{search.strip().lower()}%"
@@ -706,14 +789,14 @@ def list_suppliers(search: str | None = Query(default=None)) -> SupplierListResp
         )
         params.extend([pattern, pattern, pattern])
 
-    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    where_sql = f"WHERE {' AND '.join(clauses)}"
 
     with db_session() as conn:
         rows = conn.execute(
             f"""
             SELECT s.*, COUNT(p.id) AS product_count
             FROM suppliers s
-            LEFT JOIN products p ON p.supplier_id = s.id
+            LEFT JOIN products p ON p.supplier_id = s.id AND p.user_id = s.user_id
             {where_sql}
             GROUP BY s.id
             ORDER BY s.name ASC
@@ -726,9 +809,12 @@ def list_suppliers(search: str | None = Query(default=None)) -> SupplierListResp
 
 
 @app.get("/api/suppliers/{supplier_id}", response_model=SupplierOut)
-def get_supplier(supplier_id: int) -> SupplierOut:
+def get_supplier(
+    supplier_id: int,
+    current_user: UserOut = Depends(require_current_user),
+) -> SupplierOut:
     with db_session() as conn:
-        row = _fetch_supplier(conn, supplier_id)
+        row = _fetch_supplier(conn, supplier_id, current_user.id)
         if row is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -738,16 +824,21 @@ def get_supplier(supplier_id: int) -> SupplierOut:
 
 
 @app.post("/api/suppliers", response_model=SupplierOut, status_code=status.HTTP_201_CREATED)
-def create_supplier(payload: SupplierCreate) -> SupplierOut:
+def create_supplier(
+    payload: SupplierCreate,
+    current_user: UserOut = Depends(require_current_user),
+) -> SupplierOut:
+    uid = current_user.id
     now = utc_now_iso()
     with db_transaction() as conn:
         try:
             cur = conn.execute(
                 """
-                INSERT INTO suppliers (name, contact_email, phone, lead_time_days, created_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO suppliers (user_id, name, contact_email, phone, lead_time_days, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    uid,
                     payload.name,
                     payload.contact_email,
                     payload.phone,
@@ -762,17 +853,23 @@ def create_supplier(payload: SupplierCreate) -> SupplierOut:
             ) from exc
 
         supplier_id = int(cur.lastrowid)
-        created = _fetch_supplier(conn, supplier_id)
+        created = _fetch_supplier(conn, supplier_id, uid)
         assert created is not None
         return _row_to_supplier(created)
 
 
 @app.put("/api/suppliers/{supplier_id}", response_model=SupplierOut)
-def update_supplier(supplier_id: int, payload: SupplierUpdate) -> SupplierOut:
+def update_supplier(
+    supplier_id: int,
+    payload: SupplierUpdate,
+    current_user: UserOut = Depends(require_current_user),
+) -> SupplierOut:
+    uid = current_user.id
     updates = payload.model_dump(exclude_unset=True)
     with db_transaction() as conn:
         existing = conn.execute(
-            "SELECT * FROM suppliers WHERE id = ?", (supplier_id,)
+            "SELECT * FROM suppliers WHERE id = ? AND user_id = ?",
+            (supplier_id, uid),
         ).fetchone()
         if existing is None:
             raise HTTPException(
@@ -794,7 +891,7 @@ def update_supplier(supplier_id: int, payload: SupplierUpdate) -> SupplierOut:
                 """
                 UPDATE suppliers
                 SET name = ?, contact_email = ?, phone = ?, lead_time_days = ?
-                WHERE id = ?
+                WHERE id = ? AND user_id = ?
                 """,
                 (
                     merged["name"],
@@ -802,6 +899,7 @@ def update_supplier(supplier_id: int, payload: SupplierUpdate) -> SupplierOut:
                     merged["phone"],
                     merged["lead_time_days"],
                     supplier_id,
+                    uid,
                 ),
             )
         except sqlite3.IntegrityError as exc:
@@ -810,16 +908,21 @@ def update_supplier(supplier_id: int, payload: SupplierUpdate) -> SupplierOut:
                 detail=f"A supplier named '{merged['name']}' already exists.",
             ) from exc
 
-        updated = _fetch_supplier(conn, supplier_id)
+        updated = _fetch_supplier(conn, supplier_id, uid)
         assert updated is not None
         return _row_to_supplier(updated)
 
 
 @app.delete("/api/suppliers/{supplier_id}", response_model=DeleteResponse)
-def delete_supplier(supplier_id: int) -> DeleteResponse:
+def delete_supplier(
+    supplier_id: int,
+    current_user: UserOut = Depends(require_current_user),
+) -> DeleteResponse:
+    uid = current_user.id
     with db_transaction() as conn:
         existing = conn.execute(
-            "SELECT id, name FROM suppliers WHERE id = ?", (supplier_id,)
+            "SELECT id, name FROM suppliers WHERE id = ? AND user_id = ?",
+            (supplier_id, uid),
         ).fetchone()
         if existing is None:
             raise HTTPException(
@@ -829,13 +932,14 @@ def delete_supplier(supplier_id: int) -> DeleteResponse:
 
         linked_products = int(
             conn.execute(
-                "SELECT COUNT(*) FROM products WHERE supplier_id = ?", (supplier_id,)
+                "SELECT COUNT(*) FROM products WHERE supplier_id = ? AND user_id = ?",
+                (supplier_id, uid),
             ).fetchone()[0]
         )
         linked_purchases = int(
             conn.execute(
-                "SELECT COUNT(*) FROM purchase_records WHERE supplier_id = ?",
-                (supplier_id,),
+                "SELECT COUNT(*) FROM purchase_records WHERE supplier_id = ? AND user_id = ?",
+                (supplier_id, uid),
             ).fetchone()[0]
         )
         if linked_products > 0 or linked_purchases > 0:
@@ -848,7 +952,10 @@ def delete_supplier(supplier_id: int) -> DeleteResponse:
             )
 
         try:
-            conn.execute("DELETE FROM suppliers WHERE id = ?", (supplier_id,))
+            conn.execute(
+                "DELETE FROM suppliers WHERE id = ? AND user_id = ?",
+                (supplier_id, uid),
+            )
         except sqlite3.IntegrityError as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -871,9 +978,11 @@ def list_purchase_records(
     search: str | None = Query(default=None),
     supplier_id: int | None = Query(default=None, gt=0),
     product_id: int | None = Query(default=None, gt=0),
+    current_user: UserOut = Depends(require_current_user),
 ) -> PurchaseListResponse:
-    clauses: list[str] = []
-    params: list[object] = []
+    uid = current_user.id
+    clauses: list[str] = ["pr.user_id = ?", "p.user_id = ?", "s.user_id = ?"]
+    params: list[object] = [uid, uid, uid]
 
     if search and search.strip():
         pattern = f"%{search.strip().lower()}%"
@@ -891,7 +1000,7 @@ def list_purchase_records(
         clauses.append("pr.product_id = ?")
         params.append(product_id)
 
-    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    where_sql = f"WHERE {' AND '.join(clauses)}"
 
     with db_session() as conn:
         rows = conn.execute(
@@ -911,9 +1020,12 @@ def list_purchase_records(
 
 
 @app.get("/api/purchase-records/{record_id}", response_model=PurchaseRecordOut)
-def get_purchase_record(record_id: int) -> PurchaseRecordOut:
+def get_purchase_record(
+    record_id: int,
+    current_user: UserOut = Depends(require_current_user),
+) -> PurchaseRecordOut:
     with db_session() as conn:
-        row = _fetch_purchase(conn, record_id)
+        row = _fetch_purchase(conn, record_id, current_user.id)
         if row is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -927,13 +1039,18 @@ def get_purchase_record(record_id: int) -> PurchaseRecordOut:
     response_model=PurchaseRecordOut,
     status_code=status.HTTP_201_CREATED,
 )
-def create_purchase_record(payload: PurchaseRecordCreate) -> PurchaseRecordOut:
+def create_purchase_record(
+    payload: PurchaseRecordCreate,
+    current_user: UserOut = Depends(require_current_user),
+) -> PurchaseRecordOut:
+    uid = current_user.id
     now = utc_now_iso()
     total_cost = round(payload.quantity * payload.unit_cost, 2)
 
     with db_transaction() as conn:
         product = conn.execute(
-            "SELECT id, stock_qty FROM products WHERE id = ?", (payload.product_id,)
+            "SELECT id, stock_qty FROM products WHERE id = ? AND user_id = ?",
+            (payload.product_id, uid),
         ).fetchone()
         if product is None:
             raise HTTPException(
@@ -942,7 +1059,8 @@ def create_purchase_record(payload: PurchaseRecordCreate) -> PurchaseRecordOut:
             )
 
         supplier = conn.execute(
-            "SELECT id FROM suppliers WHERE id = ?", (payload.supplier_id,)
+            "SELECT id FROM suppliers WHERE id = ? AND user_id = ?",
+            (payload.supplier_id, uid),
         ).fetchone()
         if supplier is None:
             raise HTTPException(
@@ -954,12 +1072,13 @@ def create_purchase_record(payload: PurchaseRecordCreate) -> PurchaseRecordOut:
             cur = conn.execute(
                 """
                 INSERT INTO purchase_records (
-                    po_number, product_id, supplier_id, quantity,
+                    user_id, po_number, product_id, supplier_id, quantity,
                     unit_cost, total_cost, purchase_date, notes, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    uid,
                     payload.po_number,
                     payload.product_id,
                     payload.supplier_id,
@@ -981,8 +1100,8 @@ def create_purchase_record(payload: PurchaseRecordCreate) -> PurchaseRecordOut:
         new_qty = int(product["stock_qty"]) + payload.quantity
 
         conn.execute(
-            "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?",
-            (new_qty, now, payload.product_id),
+            "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+            (new_qty, now, payload.product_id, uid),
         )
         conn.execute(
             """
@@ -992,21 +1111,25 @@ def create_purchase_record(payload: PurchaseRecordCreate) -> PurchaseRecordOut:
             (payload.product_id, payload.quantity, new_qty, payload.po_number, now),
         )
 
-        created = _fetch_purchase(conn, record_id)
+        created = _fetch_purchase(conn, record_id, uid)
         assert created is not None
         return _row_to_purchase(created)
 
 
 @app.put("/api/purchase-records/{record_id}", response_model=PurchaseRecordOut)
 def update_purchase_record(
-    record_id: int, payload: PurchaseRecordUpdate
+    record_id: int,
+    payload: PurchaseRecordUpdate,
+    current_user: UserOut = Depends(require_current_user),
 ) -> PurchaseRecordOut:
+    uid = current_user.id
     updates = payload.model_dump(exclude_unset=True)
     now = utc_now_iso()
 
     with db_transaction() as conn:
         existing = conn.execute(
-            "SELECT * FROM purchase_records WHERE id = ?", (record_id,)
+            "SELECT * FROM purchase_records WHERE id = ? AND user_id = ?",
+            (record_id, uid),
         ).fetchone()
         if existing is None:
             raise HTTPException(
@@ -1027,13 +1150,15 @@ def update_purchase_record(
         new_total_cost = round(new_qty * new_unit_cost, 2)
 
         old_product = conn.execute(
-            "SELECT id, sku, stock_qty FROM products WHERE id = ?", (old_product_id,)
+            "SELECT id, sku, stock_qty FROM products WHERE id = ? AND user_id = ?",
+            (old_product_id, uid),
         ).fetchone()
         new_product = (
             old_product
             if new_product_id == old_product_id
             else conn.execute(
-                "SELECT id, sku, stock_qty FROM products WHERE id = ?", (new_product_id,)
+                "SELECT id, sku, stock_qty FROM products WHERE id = ? AND user_id = ?",
+                (new_product_id, uid),
             ).fetchone()
         )
         if new_product is None:
@@ -1043,7 +1168,8 @@ def update_purchase_record(
             )
 
         supplier = conn.execute(
-            "SELECT id FROM suppliers WHERE id = ?", (new_supplier_id,)
+            "SELECT id FROM suppliers WHERE id = ? AND user_id = ?",
+            (new_supplier_id, uid),
         ).fetchone()
         if supplier is None:
             raise HTTPException(
@@ -1081,7 +1207,7 @@ def update_purchase_record(
                 UPDATE purchase_records
                 SET po_number = ?, product_id = ?, supplier_id = ?, quantity = ?,
                     unit_cost = ?, total_cost = ?, purchase_date = ?, notes = ?
-                WHERE id = ?
+                WHERE id = ? AND user_id = ?
                 """,
                 (
                     new_po,
@@ -1093,6 +1219,7 @@ def update_purchase_record(
                     new_purchase_date,
                     new_notes,
                     record_id,
+                    uid,
                 ),
             )
         except sqlite3.IntegrityError as exc:
@@ -1106,8 +1233,8 @@ def update_purchase_record(
             if delta != 0:
                 resulting_qty = int(old_product["stock_qty"]) + delta
                 conn.execute(
-                    "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?",
-                    (resulting_qty, now, old_product_id),
+                    "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                    (resulting_qty, now, old_product_id, uid),
                 )
                 conn.execute(
                     """
@@ -1120,12 +1247,12 @@ def update_purchase_record(
             old_resulting = int(old_product["stock_qty"]) - old_qty
             new_resulting = int(new_product["stock_qty"]) + new_qty
             conn.execute(
-                "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?",
-                (old_resulting, now, old_product_id),
+                "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                (old_resulting, now, old_product_id, uid),
             )
             conn.execute(
-                "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?",
-                (new_resulting, now, new_product_id),
+                "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                (new_resulting, now, new_product_id, uid),
             )
             conn.execute(
                 """
@@ -1142,17 +1269,22 @@ def update_purchase_record(
                 (new_product_id, new_qty, new_resulting, f"{new_po} (Reassigned In)", now),
             )
 
-        updated = _fetch_purchase(conn, record_id)
+        updated = _fetch_purchase(conn, record_id, uid)
         assert updated is not None
         return _row_to_purchase(updated)
 
 
 @app.delete("/api/purchase-records/{record_id}", response_model=DeleteResponse)
-def delete_purchase_record(record_id: int) -> DeleteResponse:
+def delete_purchase_record(
+    record_id: int,
+    current_user: UserOut = Depends(require_current_user),
+) -> DeleteResponse:
+    uid = current_user.id
     now = utc_now_iso()
     with db_transaction() as conn:
         existing = conn.execute(
-            "SELECT * FROM purchase_records WHERE id = ?", (record_id,)
+            "SELECT * FROM purchase_records WHERE id = ? AND user_id = ?",
+            (record_id, uid),
         ).fetchone()
         if existing is None:
             raise HTTPException(
@@ -1161,8 +1293,8 @@ def delete_purchase_record(record_id: int) -> DeleteResponse:
             )
 
         product = conn.execute(
-            "SELECT id, sku, stock_qty FROM products WHERE id = ?",
-            (existing["product_id"],),
+            "SELECT id, sku, stock_qty FROM products WHERE id = ? AND user_id = ?",
+            (existing["product_id"], uid),
         ).fetchone()
         assert product is not None
 
@@ -1178,10 +1310,13 @@ def delete_purchase_record(record_id: int) -> DeleteResponse:
             )
 
         conn.execute(
-            "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?",
-            (resulting_qty, now, product["id"]),
+            "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+            (resulting_qty, now, product["id"], uid),
         )
-        conn.execute("DELETE FROM purchase_records WHERE id = ?", (record_id,))
+        conn.execute(
+            "DELETE FROM purchase_records WHERE id = ? AND user_id = ?",
+            (record_id, uid),
+        )
         conn.execute(
             """
             INSERT INTO stock_history (product_id, change_amount, resulting_qty, reason, created_at)

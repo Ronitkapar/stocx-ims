@@ -28,8 +28,11 @@ const state = {
   activeTab: "inventory",
   summary: {
     total_products: 0,
+    total_units: 0,
     low_stock_count: 0,
+    out_of_stock_count: 0,
     active_suppliers: 0,
+    total_inventory_value: 0,
     total_purchases_value: 0,
   },
   invQuery: {
@@ -57,6 +60,7 @@ const state = {
     supplier_id: "",
     product_id: "",
   },
+  allPurchases: [],
   purchases: [],
   selectedProductId: null,
   hoveredProductId: null,
@@ -101,7 +105,9 @@ function formatMoney(value) {
 
 function formatKpiMoney(value) {
   const num = Number(value) || 0;
-  return num % 1 === 0 ? kpiCurrencyFmt.format(num) : currencyFmt.format(num);
+  return Math.abs(num - Math.round(num)) < 1e-9
+    ? kpiCurrencyFmt.format(num)
+    : currencyFmt.format(num);
 }
 
 function formatTimestamp(isoStr) {
@@ -159,6 +165,7 @@ const el = {
   kpiTotalProducts: document.getElementById("kpi-total-products"),
   kpiLowStock: document.getElementById("kpi-low-stock"),
   kpiActiveSuppliers: document.getElementById("kpi-active-suppliers"),
+  kpiInventoryValue: document.getElementById("kpi-inventory-value"),
   kpiTotalPurchases: document.getElementById("kpi-total-purchases"),
 
   // Inventory controls & table
@@ -239,6 +246,8 @@ const el = {
   categorySuggestions: document.getElementById("category-suggestions"),
   prodName: document.getElementById("prod-name"),
   prodSupplier: document.getElementById("prod-supplier"),
+  prodNoSupplierHint: document.getElementById("prod-no-supplier-hint"),
+  btnHintAddSupplier: document.getElementById("btn-hint-add-supplier"),
   prodStock: document.getElementById("prod-stock"),
   prodMin: document.getElementById("prod-min"),
   prodTarget: document.getElementById("prod-target"),
@@ -268,6 +277,8 @@ const el = {
   poNumber: document.getElementById("po-number"),
   poDate: document.getElementById("po-date"),
   poProduct: document.getElementById("po-product"),
+  poNoProductHint: document.getElementById("po-no-product-hint"),
+  btnHintAddProduct: document.getElementById("btn-hint-add-product"),
   poSupplier: document.getElementById("po-supplier"),
   poQty: document.getElementById("po-qty"),
   poCost: document.getElementById("po-cost"),
@@ -347,6 +358,9 @@ function openModal(modalEl) {
 
 function closeModal(modalEl) {
   modalEl.hidden = true;
+  if (modalEl === el.modalConfirm) {
+    state.pendingDelete = null;
+  }
 }
 
 // ============================================================================
@@ -430,10 +444,12 @@ async function refreshAllProductsFor3D() {
 
 async function refreshInventoryTable() {
   const res = await api.getProducts(state.invQuery);
-  if (res.items.length === 0 && state.invQuery.page > 1 && res.total > 0) {
+  if (res.total === 0) {
+    state.invQuery.page = 1;
+    state.invData = { ...res, page: 1 };
+  } else if (res.items.length === 0 && state.invQuery.page > 1) {
     state.invQuery.page = Math.min(state.invQuery.page, res.pages);
-    const retry = await api.getProducts(state.invQuery);
-    state.invData = retry;
+    state.invData = await api.getProducts(state.invQuery);
   } else {
     state.invData = res;
   }
@@ -442,8 +458,18 @@ async function refreshInventoryTable() {
 }
 
 async function refreshPurchases() {
+  const hasFilter =
+    Boolean(state.poQuery.search.trim()) ||
+    Boolean(state.poQuery.supplier_id) ||
+    Boolean(state.poQuery.product_id);
   const res = await api.getPurchases(state.poQuery);
   state.purchases = res.items;
+  if (!hasFilter) {
+    state.allPurchases = res.items;
+  } else {
+    const allRes = await api.getPurchases();
+    state.allPurchases = allRes.items;
+  }
   renderPurchasesTable();
 }
 
@@ -490,7 +516,7 @@ async function refreshAfterMutation({ reloadPurchases = false, reloadSuppliers =
   if (reloadSuppliers || state.activeTab === "suppliers") {
     tasks.push(refreshSuppliers(true));
   }
-  if (reloadPurchases || state.activeTab === "purchases") {
+  if (reloadPurchases || reloadSuppliers || state.activeTab === "purchases") {
     tasks.push(refreshPurchases());
   }
   if (state.activeTab === "graphs") {
@@ -512,6 +538,9 @@ function renderSummary() {
   el.kpiTotalProducts.textContent = numberFmt.format(state.summary.total_products);
   el.kpiLowStock.textContent = numberFmt.format(state.summary.low_stock_count);
   el.kpiActiveSuppliers.textContent = numberFmt.format(state.summary.active_suppliers);
+  if (el.kpiInventoryValue) {
+    el.kpiInventoryValue.textContent = formatKpiMoney(state.summary.total_inventory_value);
+  }
   el.kpiTotalPurchases.textContent = formatKpiMoney(state.summary.total_purchases_value);
 }
 
@@ -522,10 +551,13 @@ function populateCategoryControls(categories = []) {
       .map((cat) => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`)
       .join("");
 
-  const currentInv = el.invCategory.value;
+  const currentInv = state.invQuery.category || el.invCategory.value;
   el.invCategory.innerHTML = optionsHtml;
   if (categories.includes(currentInv)) {
     el.invCategory.value = currentInv;
+  } else {
+    el.invCategory.value = "";
+    state.invQuery.category = "";
   }
 
   if (el.graphCategory) {
@@ -610,16 +642,22 @@ function populateSupplierDropdowns() {
     .map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`)
     .join("");
 
-  const preserveSelect = (selectEl, prefixOption) => {
+  const preserveSelect = (selectEl, prefixOption, onCleared) => {
     const prev = selectEl.value;
     selectEl.innerHTML = `${prefixOption}${optionsHtml}`;
     if (prev && Array.from(selectEl.options).some((opt) => opt.value === prev)) {
       selectEl.value = prev;
+    } else if (prev && onCleared) {
+      onCleared();
     }
   };
 
-  preserveSelect(el.invSupplier, '<option value="">All suppliers</option>');
-  preserveSelect(el.poSupplierFilter, '<option value="">All suppliers</option>');
+  preserveSelect(el.invSupplier, '<option value="">All suppliers</option>', () => {
+    state.invQuery.supplier_id = "";
+  });
+  preserveSelect(el.poSupplierFilter, '<option value="">All suppliers</option>', () => {
+    state.poQuery.supplier_id = "";
+  });
   preserveSelect(el.prodSupplier, '<option value="">Select supplier...</option>');
   preserveSelect(el.poSupplier, '<option value="">Select supplier...</option>');
 }
@@ -632,15 +670,19 @@ function populateProductDropdowns() {
     )
     .join("");
 
-  const preserveSelect = (selectEl, prefixOption) => {
+  const preserveSelect = (selectEl, prefixOption, onCleared) => {
     const prev = selectEl.value;
     selectEl.innerHTML = `${prefixOption}${optionsHtml}`;
     if (prev && Array.from(selectEl.options).some((opt) => opt.value === prev)) {
       selectEl.value = prev;
+    } else if (prev && onCleared) {
+      onCleared();
     }
   };
 
-  preserveSelect(el.poProductFilter, '<option value="">All products</option>');
+  preserveSelect(el.poProductFilter, '<option value="">All products</option>', () => {
+    state.poQuery.product_id = "";
+  });
   preserveSelect(el.poProduct, '<option value="">Select product...</option>');
 }
 
@@ -648,12 +690,17 @@ function renderInventoryTable() {
   const { items, total, page, limit, pages } = state.invData;
 
   if (items.length === 0) {
+    const emptyMsg =
+      state.allProducts.length === 0
+        ? "No products yet. Add a supplier and create your first product to get started."
+        : "No matching products found.";
     el.invTbody.innerHTML =
-      '<tr><td colspan="7" class="table-empty">No matching products found.</td></tr>';
+      `<tr><td colspan="7" class="table-empty">${emptyMsg}</td></tr>`;
   } else {
     el.invTbody.innerHTML = items
       .map((p) => {
         const pct = Math.min(100, Math.round((p.stock_qty / Math.max(1, p.target_stock)) * 100));
+        const rowValue = Math.round(p.stock_qty * p.unit_cost * 100) / 100;
         const showRestock = p.status === "low_stock" || p.status === "out_of_stock";
         const isSelected = p.id === state.selectedProductId;
         const isHovered = p.id === state.hoveredProductId;
@@ -681,7 +728,10 @@ function renderInventoryTable() {
                 <div class="stock-bar-fill ${p.status}" style="width: ${pct}%"></div>
               </div>
             </td>
-            <td class="num-col tabular-nums">${formatMoney(p.unit_cost)}</td>
+            <td class="num-col tabular-nums">
+              <div>${formatMoney(p.unit_cost)}</div>
+              <div class="product-meta tabular-nums">${formatMoney(rowValue)} total</div>
+            </td>
             <td>
               <span class="status-pill ${p.status}">${STATUS_LABELS[p.status] || p.status}</span>
             </td>
@@ -725,9 +775,12 @@ function syncRowHighlightClasses() {
 function updateWarehouseSubtitle() {
   const activeId = state.hoveredProductId ?? state.selectedProductId;
   const active = state.allProducts.find((p) => p.id === activeId);
-  const text = active
-    ? `Zone ${active.bay_code} • Racking system`
-    : "Zones A–C • Racking system";
+  let text = "Zones A–C • Racking system";
+  if (active) {
+    text = `Zone ${active.bay_code} • Racking system`;
+  } else if (state.allProducts.length === 0) {
+    text = "Empty warehouse • Add products to populate bays";
+  }
   el.warehouseSubtitle.textContent = text;
   el.warehouseFullSubtitle.textContent = text;
 }
@@ -1021,6 +1074,9 @@ function openProductModal(product = null) {
       el.prodSupplier.value = String(state.suppliers[0].id);
     }
   }
+  if (el.prodNoSupplierHint) {
+    el.prodNoSupplierHint.hidden = state.suppliers.length > 0;
+  }
   openModal(el.modalProduct);
 }
 
@@ -1028,15 +1084,20 @@ async function handleProductSubmit(event) {
   event.preventDefault();
   clearFormErrors(el.formProduct, el.prodFormError);
 
+  const rawStock = el.prodStock.value.trim();
+  const rawMin = el.prodMin.value.trim();
+  const rawTarget = el.prodTarget.value.trim();
+  const rawCost = el.prodCost.value.trim();
+
   const payload = {
     sku: el.prodSku.value.trim(),
     name: el.prodName.value.trim(),
     category: el.prodCategory.value.trim(),
     supplier_id: Number(el.prodSupplier.value),
-    stock_qty: Number(el.prodStock.value),
-    min_threshold: Number(el.prodMin.value),
-    target_stock: Number(el.prodTarget.value),
-    unit_cost: Number(el.prodCost.value),
+    stock_qty: rawStock === "" ? NaN : Number(rawStock),
+    min_threshold: rawMin === "" ? NaN : Number(rawMin),
+    target_stock: rawTarget === "" ? NaN : Number(rawTarget),
+    unit_cost: rawCost === "" ? NaN : Math.round(Number(rawCost) * 100) / 100,
     bay_code: el.prodBay.value.trim().toUpperCase(),
     shelf_level: Number(el.prodShelf.value),
   };
@@ -1126,11 +1187,12 @@ async function handleSupplierSubmit(event) {
   event.preventDefault();
   clearFormErrors(el.formSupplier, el.supFormError);
 
+  const rawLead = el.supLead.value.trim();
   const payload = {
     name: el.supName.value.trim(),
     contact_email: el.supEmail.value.trim() || null,
     phone: el.supPhone.value.trim() || null,
-    lead_time_days: Number(el.supLead.value),
+    lead_time_days: rawLead === "" ? NaN : Number(rawLead),
   };
 
   const clientErrors = {};
@@ -1175,7 +1237,8 @@ async function handleSupplierSubmit(event) {
 function generateNextPoNumber() {
   const year = new Date().getFullYear();
   let maxSeq = 100;
-  for (const po of state.purchases) {
+  const source = state.allPurchases.length > 0 ? state.allPurchases : state.purchases;
+  for (const po of source) {
     const match = String(po.po_number).match(/(\d+)$/);
     if (match) {
       maxSeq = Math.max(maxSeq, parseInt(match[1], 10));
@@ -1186,17 +1249,20 @@ function generateNextPoNumber() {
 
 function updatePurchaseTotalPreview() {
   const qty = Math.max(0, Number(el.poQty.value) || 0);
-  const cost = Math.max(0, Number(el.poCost.value) || 0);
-  el.poTotalPreview.textContent = formatMoney(Math.round(qty * cost * 100) / 100);
+  const roundedCost = Math.round(Math.max(0, Number(el.poCost.value) || 0) * 100) / 100;
+  el.poTotalPreview.textContent = formatMoney(Math.round(qty * roundedCost * 100) / 100);
 }
 
 async function openPurchaseModal({ record = null, restockProduct = null } = {}) {
   clearFormErrors(el.formPurchase, el.poFormError);
 
-  if (state.purchases.length === 0) {
+  if (state.allPurchases.length === 0) {
     try {
       const res = await api.getPurchases();
-      state.purchases = res.items;
+      state.allPurchases = res.items;
+      if (state.purchases.length === 0) {
+        state.purchases = res.items;
+      }
     } catch (_err) {
       // Ignore if offline; handled on submit
     }
@@ -1242,6 +1308,9 @@ async function openPurchaseModal({ record = null, restockProduct = null } = {}) 
     el.poNotes.value = "";
   }
 
+  if (el.poNoProductHint) {
+    el.poNoProductHint.hidden = state.allProducts.length > 0;
+  }
   updatePurchaseTotalPreview();
   openModal(el.modalPurchase);
 }
@@ -1250,12 +1319,15 @@ async function handlePurchaseSubmit(event) {
   event.preventDefault();
   clearFormErrors(el.formPurchase, el.poFormError);
 
+  const rawQty = el.poQty.value.trim();
+  const rawCost = el.poCost.value.trim();
+
   const payload = {
     po_number: el.poNumber.value.trim(),
     product_id: Number(el.poProduct.value),
     supplier_id: Number(el.poSupplier.value),
-    quantity: Number(el.poQty.value),
-    unit_cost: Number(el.poCost.value),
+    quantity: rawQty === "" ? NaN : Number(rawQty),
+    unit_cost: rawCost === "" ? NaN : Math.round(Number(rawCost) * 100) / 100,
     purchase_date: el.poDate.value.trim(),
     notes: el.poNotes.value.trim() || null,
   };
@@ -1500,6 +1572,18 @@ function wireEvents() {
   el.btnHeaderRecordPurchase.addEventListener("click", () => openPurchaseModal());
   el.btnAddSupplier.addEventListener("click", () => openSupplierModal(null));
   el.btnAddPurchase.addEventListener("click", () => openPurchaseModal());
+  if (el.btnHintAddSupplier) {
+    el.btnHintAddSupplier.addEventListener("click", () => {
+      closeModal(el.modalProduct);
+      openSupplierModal(null);
+    });
+  }
+  if (el.btnHintAddProduct) {
+    el.btnHintAddProduct.addEventListener("click", () => {
+      closeModal(el.modalPurchase);
+      openProductModal(null);
+    });
+  }
 
   // Inventory filters & pagination
   const debouncedInvSearch = debounce(async () => {

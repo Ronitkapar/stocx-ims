@@ -164,10 +164,10 @@ class ProductCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=160)
     category: str = Field(..., min_length=1, max_length=80)
     supplier_id: int = Field(..., gt=0)
-    stock_qty: int = Field(default=0, ge=0)
-    min_threshold: int = Field(default=0, ge=0)
-    target_stock: int = Field(..., gt=0)
-    unit_cost: float = Field(..., ge=0.0)
+    stock_qty: int = Field(default=0, ge=0, le=100_000_000)
+    min_threshold: int = Field(default=0, ge=0, le=100_000_000)
+    target_stock: int = Field(..., gt=0, le=100_000_000)
+    unit_cost: float = Field(..., ge=0.0, le=1_000_000_000.0, allow_inf_nan=False)
     bay_code: str = Field(..., min_length=1, max_length=16)
     shelf_level: int = Field(default=1, ge=1, le=3)
 
@@ -204,10 +204,10 @@ class ProductUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     category: str | None = Field(default=None, min_length=1, max_length=80)
     supplier_id: int | None = Field(default=None, gt=0)
-    stock_qty: int | None = Field(default=None, ge=0)
-    min_threshold: int | None = Field(default=None, ge=0)
-    target_stock: int | None = Field(default=None, gt=0)
-    unit_cost: float | None = Field(default=None, ge=0.0)
+    stock_qty: int | None = Field(default=None, ge=0, le=100_000_000)
+    min_threshold: int | None = Field(default=None, ge=0, le=100_000_000)
+    target_stock: int | None = Field(default=None, gt=0, le=100_000_000)
+    unit_cost: float | None = Field(default=None, ge=0.0, le=1_000_000_000.0, allow_inf_nan=False)
     bay_code: str | None = Field(default=None, min_length=1, max_length=16)
     shelf_level: int | None = Field(default=None, ge=1, le=3)
 
@@ -306,8 +306,8 @@ class PurchaseRecordCreate(BaseModel):
     po_number: str = Field(..., min_length=1, max_length=64)
     product_id: int = Field(..., gt=0)
     supplier_id: int = Field(..., gt=0)
-    quantity: int = Field(..., gt=0)
-    unit_cost: float = Field(..., ge=0.0)
+    quantity: int = Field(..., gt=0, le=100_000_000)
+    unit_cost: float = Field(..., ge=0.0, le=1_000_000_000.0, allow_inf_nan=False)
     purchase_date: str = Field(..., min_length=10, max_length=10)
     notes: str | None = Field(default=None, max_length=500)
 
@@ -338,8 +338,8 @@ class PurchaseRecordUpdate(BaseModel):
     po_number: str | None = Field(default=None, min_length=1, max_length=64)
     product_id: int | None = Field(default=None, gt=0)
     supplier_id: int | None = Field(default=None, gt=0)
-    quantity: int | None = Field(default=None, gt=0)
-    unit_cost: float | None = Field(default=None, ge=0.0)
+    quantity: int | None = Field(default=None, gt=0, le=100_000_000)
+    unit_cost: float | None = Field(default=None, ge=0.0, le=1_000_000_000.0, allow_inf_nan=False)
     purchase_date: str | None = Field(default=None, min_length=10, max_length=10)
     notes: str | None = Field(default=None, max_length=500)
 
@@ -407,8 +407,11 @@ class PurchaseListResponse(BaseModel):
 
 class DashboardSummaryOut(BaseModel):
     total_products: int
+    total_units: int
     low_stock_count: int
+    out_of_stock_count: int
     active_suppliers: int
+    total_inventory_value: float
     total_purchases_value: float
 
 

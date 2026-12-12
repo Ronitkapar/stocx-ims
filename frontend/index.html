@@ -132,8 +132,8 @@
         <div class="inventory-split">
           <!-- Left Column (~66%) -->
           <div class="inventory-main-col">
-            <!-- 4 Minimal KPI Cards -->
-            <div class="kpi-grid" aria-label="Inventory summary">
+            <!-- 5 Minimal KPI Cards -->
+            <div class="kpi-grid kpi-grid-5" aria-label="Inventory summary">
               <article class="kpi-card">
                 <div class="kpi-label">Total Products</div>
                 <div class="kpi-value tabular-nums" id="kpi-total-products">0</div>
@@ -148,6 +148,10 @@
               <article class="kpi-card">
                 <div class="kpi-label">Active Suppliers</div>
                 <div class="kpi-value tabular-nums" id="kpi-active-suppliers">0</div>
+              </article>
+              <article class="kpi-card">
+                <div class="kpi-label">Inventory Value</div>
+                <div class="kpi-value tabular-nums" id="kpi-inventory-value">$0</div>
               </article>
               <article class="kpi-card">
                 <div class="kpi-label">Total Purchases</div>
@@ -237,7 +241,7 @@
               <div class="warehouse-card-header">
                 <div>
                   <h2 class="card-title">Warehouse Layout (3D)</h2>
-                  <p class="card-subtitle" id="warehouse-subtitle">Zone B-04 • Racking system</p>
+                  <p class="card-subtitle" id="warehouse-subtitle">Zones A–C • Racking system</p>
                 </div>
               </div>
 
@@ -643,6 +647,10 @@
           <label for="prod-supplier">Supplier</label>
           <select id="prod-supplier" name="supplier_id" class="select" required></select>
           <span class="field-error" data-error-for="supplier_id"></span>
+          <div class="onboarding-hint" id="prod-no-supplier-hint" hidden>
+            <span>No suppliers yet. Create a supplier first to link this product.</span>
+            <button type="button" class="btn-text-link" id="btn-hint-add-supplier">+ Add Supplier</button>
+          </div>
         </div>
 
         <div class="form-grid-3">
@@ -765,6 +773,10 @@
           <label for="po-product">Product</label>
           <select id="po-product" name="product_id" class="select" required></select>
           <span class="field-error" data-error-for="product_id"></span>
+          <div class="onboarding-hint" id="po-no-product-hint" hidden>
+            <span>No products yet. Add a product before recording a purchase order.</span>
+            <button type="button" class="btn-text-link" id="btn-hint-add-product">+ Add Product</button>
+          </div>
         </div>
 
         <div class="form-field">

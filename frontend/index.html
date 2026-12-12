@@ -17,7 +17,7 @@
   }
   </script>
 </head>
-<body>
+<body class="is-auth-checking">
   <div class="app-shell">
     <!-- Top Header -->
     <header class="topbar">
@@ -64,6 +64,12 @@
           <button type="button" class="btn btn-secondary" id="btn-header-record-purchase">
             + Record Purchase
           </button>
+          <span class="topbar-divider" aria-hidden="true"></span>
+          <div class="user-session" id="header-user-session">
+            <span class="user-initials" id="header-user-initials" aria-hidden="true">ST</span>
+            <span class="user-name" id="header-user-name"></span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-logout">Log out</button>
+          </div>
         </div>
       </div>
 
@@ -106,6 +112,15 @@
             aria-selected="false"
             aria-controls="view-warehouse"
           >Warehouse 3D View</button>
+          <button
+            type="button"
+            class="tab-btn"
+            role="tab"
+            id="tab-graphs"
+            data-tab="graphs"
+            aria-selected="false"
+            aria-controls="view-graphs"
+          >Graph View</button>
         </div>
       </nav>
     </header>
@@ -422,6 +437,174 @@
           </aside>
         </div>
       </section>
+
+      <!-- View 5: Graph View (Analytics) -->
+      <section id="view-graphs" class="view-panel" role="tabpanel" aria-labelledby="tab-graphs" hidden>
+        <div class="graphs-layout">
+          <div class="graphs-toolbar">
+            <h2 class="section-heading">Inventory Analytics</h2>
+            <div class="graphs-filters">
+              <div class="segmented-control" role="group" aria-label="Purchase date range">
+                <button
+                  type="button"
+                  class="segmented-btn"
+                  data-graph-range="30d"
+                  aria-pressed="false"
+                >30D</button>
+                <button
+                  type="button"
+                  class="segmented-btn"
+                  data-graph-range="90d"
+                  aria-pressed="false"
+                >90D</button>
+                <button
+                  type="button"
+                  class="segmented-btn is-active"
+                  data-graph-range="all"
+                  aria-pressed="true"
+                >All Time</button>
+              </div>
+              <select
+                id="graph-filter-category"
+                class="select select-sm"
+                aria-label="Filter analytics by category"
+              >
+                <option value="">All categories</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="kpi-grid" aria-label="Analytics summary">
+            <article class="kpi-card">
+              <div class="kpi-label">Inventory Value</div>
+              <div class="kpi-value tabular-nums" id="graph-kpi-inventory-value">$0</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Stock Health</div>
+              <div class="kpi-value tabular-nums" id="graph-kpi-stock-health">0.0%</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Total Spend</div>
+              <div class="kpi-value tabular-nums" id="graph-kpi-total-spend">$0</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Avg. Lead Time</div>
+              <div class="kpi-value tabular-nums" id="graph-kpi-lead-time">0.0 days</div>
+            </article>
+          </div>
+
+          <div class="charts-grid">
+            <article class="surface-card chart-card">
+              <div class="chart-card-header">
+                <h3 class="card-title">Purchase Spend &amp; Volume Trend</h3>
+                <button
+                  type="button"
+                  class="btn-export-png"
+                  data-export-chart="purchaseTrend"
+                  aria-label="Export Purchase Spend and Volume Trend as PNG"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3V15"/>
+                    <path d="M7 10L12 15L17 10"/>
+                    <path d="M4 19H20"/>
+                  </svg>
+                  Export PNG
+                </button>
+              </div>
+              <div class="chart-body">
+                <canvas id="chart-purchase-trend" role="img" aria-label="Purchase spend and volume trend line chart"></canvas>
+                <div class="chart-empty" id="empty-purchase-trend" hidden>No purchase records in this period.</div>
+              </div>
+            </article>
+
+            <article class="surface-card chart-card">
+              <div class="chart-card-header">
+                <h3 class="card-title">Stock Health Distribution</h3>
+                <button
+                  type="button"
+                  class="btn-export-png"
+                  data-export-chart="stockHealth"
+                  aria-label="Export Stock Health Distribution as PNG"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3V15"/>
+                    <path d="M7 10L12 15L17 10"/>
+                    <path d="M4 19H20"/>
+                  </svg>
+                  Export PNG
+                </button>
+              </div>
+              <div class="chart-body">
+                <div class="doughnut-layout" id="doughnut-wrap">
+                  <div class="doughnut-canvas-box">
+                    <canvas id="chart-stock-health" role="img" aria-label="Stock health distribution doughnut chart"></canvas>
+                  </div>
+                  <div class="doughnut-legend" id="stock-health-legend" aria-label="Stock health breakdown"></div>
+                </div>
+                <div class="chart-empty" id="empty-stock-health" hidden>No products match the current filter.</div>
+              </div>
+            </article>
+
+            <article class="surface-card chart-card">
+              <div class="chart-card-header">
+                <h3 class="card-title">Inventory Valuation by Category</h3>
+                <button
+                  type="button"
+                  class="btn-export-png"
+                  data-export-chart="categoryValuation"
+                  aria-label="Export Inventory Valuation by Category as PNG"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3V15"/>
+                    <path d="M7 10L12 15L17 10"/>
+                    <path d="M4 19H20"/>
+                  </svg>
+                  Export PNG
+                </button>
+              </div>
+              <div class="chart-body">
+                <canvas id="chart-category-valuation" role="img" aria-label="Inventory valuation by category horizontal bar chart"></canvas>
+                <div class="chart-empty" id="empty-category-valuation" hidden>No inventory valuation data available.</div>
+              </div>
+            </article>
+
+            <article class="surface-card chart-card">
+              <div class="chart-card-header">
+                <h3 class="card-title">Procurement Spend by Supplier</h3>
+                <button
+                  type="button"
+                  class="btn-export-png"
+                  data-export-chart="supplierPerformance"
+                  aria-label="Export Procurement Spend by Supplier as PNG"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3V15"/>
+                    <path d="M7 10L12 15L17 10"/>
+                    <path d="M4 19H20"/>
+                  </svg>
+                  Export PNG
+                </button>
+              </div>
+              <div class="chart-body">
+                <canvas id="chart-supplier-performance" role="img" aria-label="Procurement spend by supplier horizontal bar chart"></canvas>
+                <div class="chart-empty" id="empty-supplier-performance" hidden>No purchase spend recorded in this period.</div>
+              </div>
+            </article>
+          </div>
+
+          <section class="surface-card coverage-card" aria-label="Critical stock coverage">
+            <div class="chart-card-header">
+              <div>
+                <h3 class="card-title">Critical Stock Coverage</h3>
+                <p class="card-subtitle">Lowest fill ratios against target stock</p>
+              </div>
+            </div>
+            <div class="coverage-list" id="coverage-list">
+              <div class="coverage-empty">Loading stock coverage...</div>
+            </div>
+          </section>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -642,6 +825,7 @@
   <!-- Toast Stack -->
   <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
   <script type="module" src="/js/app.js"></script>
 </body>
 </html>

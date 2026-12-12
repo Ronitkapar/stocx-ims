@@ -57,6 +57,7 @@ async function request(path, options = {}) {
   let response;
   try {
     response = await fetch(path, {
+      credentials: "same-origin",
       ...options,
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -81,6 +82,10 @@ async function request(path, options = {}) {
 export const api = {
   getSummary() {
     return request("/api/dashboard/summary");
+  },
+
+  getAnalytics(params = {}) {
+    return request(`/api/analytics${buildQuery(params)}`);
   },
 
   getProducts(params = {}) {

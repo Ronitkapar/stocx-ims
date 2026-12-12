@@ -5,6 +5,8 @@
  */
 
 import { api, ApiError } from "/js/api.js";
+import { getUserInitials, logout, requireAuth } from "/js/auth.js";
+import { AnalyticsCharts } from "/js/charts.js";
 import { WarehouseScene3D } from "/js/scene3d.js";
 
 const TAB_LABELS = {
@@ -12,6 +14,7 @@ const TAB_LABELS = {
   suppliers: "Suppliers",
   purchases: "Purchase Records",
   warehouse: "Warehouse 3D",
+  graphs: "Graph View",
 };
 
 const STATUS_LABELS = {
@@ -21,6 +24,7 @@ const STATUS_LABELS = {
 };
 
 const state = {
+  currentUser: null,
   activeTab: "inventory",
   summary: {
     total_products: 0,
@@ -58,6 +62,12 @@ const state = {
   hoveredProductId: null,
   inspectorDetail: null,
   pendingDelete: null,
+  analyticsQuery: {
+    range: "all",
+    category: "",
+  },
+  analyticsData: null,
+  analyticsDirty: true,
 };
 
 const currencyFmt = new Intl.NumberFormat("en-US", {
@@ -131,6 +141,10 @@ const el = {
   globalSearchClear: document.getElementById("global-search-clear"),
   btnHeaderAddProduct: document.getElementById("btn-header-add-product"),
   btnHeaderRecordPurchase: document.getElementById("btn-header-record-purchase"),
+  headerUserSession: document.getElementById("header-user-session"),
+  headerUserInitials: document.getElementById("header-user-initials"),
+  headerUserName: document.getElementById("header-user-name"),
+  btnLogout: document.getElementById("btn-logout"),
 
   tabBtns: Array.from(document.querySelectorAll(".tab-btn")),
   viewPanels: {
@@ -138,6 +152,7 @@ const el = {
     suppliers: document.getElementById("view-suppliers"),
     purchases: document.getElementById("view-purchases"),
     warehouse: document.getElementById("view-warehouse"),
+    graphs: document.getElementById("view-graphs"),
   },
 
   // KPIs
@@ -186,6 +201,32 @@ const el = {
   btnAddPurchase: document.getElementById("btn-add-purchase"),
   poTbody: document.getElementById("purchases-tbody"),
   poCountInfo: document.getElementById("po-count-info"),
+
+  // Graph View (Analytics)
+  graphRangeBtns: Array.from(document.querySelectorAll("[data-graph-range]")),
+  graphCategory: document.getElementById("graph-filter-category"),
+  graphKpiInventoryValue: document.getElementById("graph-kpi-inventory-value"),
+  graphKpiStockHealth: document.getElementById("graph-kpi-stock-health"),
+  graphKpiTotalSpend: document.getElementById("graph-kpi-total-spend"),
+  graphKpiLeadTime: document.getElementById("graph-kpi-lead-time"),
+  graphExportBtns: Array.from(document.querySelectorAll("[data-export-chart]")),
+  coverageList: document.getElementById("coverage-list"),
+  chartCanvases: {
+    purchaseTrend: document.getElementById("chart-purchase-trend"),
+    stockHealth: document.getElementById("chart-stock-health"),
+    categoryValuation: document.getElementById("chart-category-valuation"),
+    supplierPerformance: document.getElementById("chart-supplier-performance"),
+  },
+  chartWrappers: {
+    stockHealth: document.getElementById("doughnut-wrap"),
+  },
+  chartEmpties: {
+    purchaseTrend: document.getElementById("empty-purchase-trend"),
+    stockHealth: document.getElementById("empty-stock-health"),
+    categoryValuation: document.getElementById("empty-category-valuation"),
+    supplierPerformance: document.getElementById("empty-supplier-performance"),
+  },
+  stockHealthLegend: document.getElementById("stock-health-legend"),
 
   // Product modal
   modalProduct: document.getElementById("modal-product"),
@@ -328,6 +369,13 @@ const scene3d = new WarehouseScene3D({
   },
 });
 
+const analyticsCharts = new AnalyticsCharts({
+  canvases: el.chartCanvases,
+  wrappers: el.chartWrappers,
+  empties: el.chartEmpties,
+  stockHealthLegend: el.stockHealthLegend,
+});
+
 // ============================================================================
 // Data Fetching & Synchronization
 // ============================================================================
@@ -399,6 +447,29 @@ async function refreshPurchases() {
   renderPurchasesTable();
 }
 
+async function refreshAnalytics() {
+  try {
+    const data = await api.getAnalytics(state.analyticsQuery);
+    state.analyticsData = data;
+    state.analyticsDirty = false;
+    if (Array.isArray(data.categories)) {
+      populateCategoryControls(data.categories);
+    }
+    renderAnalyticsSummary(data.summary);
+    const availability = analyticsCharts.render(data, state.analyticsQuery);
+    for (const btn of el.graphExportBtns) {
+      const key = btn.dataset.exportChart;
+      btn.disabled = !availability[key];
+    }
+    renderStockCoverage(data.stock_coverage || []);
+  } catch (err) {
+    showToast(
+      err instanceof ApiError ? err.message : "Failed to load analytics data.",
+      "error"
+    );
+  }
+}
+
 async function refreshInspectorDetail(productId) {
   if (!productId) {
     state.inspectorDetail = null;
@@ -414,12 +485,16 @@ async function refreshInspectorDetail(productId) {
 }
 
 async function refreshAfterMutation({ reloadPurchases = false, reloadSuppliers = false } = {}) {
+  state.analyticsDirty = true;
   const tasks = [refreshSummary(), refreshAllProductsFor3D(), refreshInventoryTable()];
   if (reloadSuppliers || state.activeTab === "suppliers") {
     tasks.push(refreshSuppliers(true));
   }
   if (reloadPurchases || state.activeTab === "purchases") {
     tasks.push(refreshPurchases());
+  }
+  if (state.activeTab === "graphs") {
+    tasks.push(refreshAnalytics());
   }
   await Promise.all(tasks);
   if (state.selectedProductId && state.activeTab === "warehouse") {
@@ -441,17 +516,92 @@ function renderSummary() {
 }
 
 function populateCategoryControls(categories = []) {
-  const current = el.invCategory.value;
-  el.invCategory.innerHTML =
+  const optionsHtml =
     '<option value="">All categories</option>' +
     categories
       .map((cat) => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`)
       .join("");
-  if (categories.includes(current)) {
-    el.invCategory.value = current;
+
+  const currentInv = el.invCategory.value;
+  el.invCategory.innerHTML = optionsHtml;
+  if (categories.includes(currentInv)) {
+    el.invCategory.value = currentInv;
   }
+
+  if (el.graphCategory) {
+    const currentGraph = state.analyticsQuery.category || el.graphCategory.value;
+    el.graphCategory.innerHTML = optionsHtml;
+    if (categories.includes(currentGraph)) {
+      el.graphCategory.value = currentGraph;
+    } else {
+      el.graphCategory.value = "";
+      state.analyticsQuery.category = "";
+    }
+  }
+
   el.categorySuggestions.innerHTML = categories
     .map((cat) => `<option value="${escapeHtml(cat)}"></option>`)
+    .join("");
+}
+
+function renderAnalyticsSummary(summary) {
+  const s = summary || {};
+  el.graphKpiInventoryValue.textContent = formatKpiMoney(s.total_inventory_value || 0);
+  el.graphKpiStockHealth.textContent = `${Number(s.stock_health_pct || 0).toFixed(1)}%`;
+  el.graphKpiTotalSpend.textContent = formatKpiMoney(s.total_purchase_spend || 0);
+  const lead = Number(s.avg_lead_time_days || 0).toFixed(1);
+  el.graphKpiLeadTime.textContent = `${lead} days`;
+}
+
+function renderStockCoverage(items = []) {
+  if (!items.length) {
+    el.coverageList.innerHTML =
+      '<div class="coverage-empty">No products match the current filter.</div>';
+    return;
+  }
+
+  el.coverageList.innerHTML = items
+    .map((item) => {
+      const fillWidth = Math.min(100, Math.max(0, Number(item.fill_pct) || 0));
+      const thresholdPct =
+        item.target_stock > 0
+          ? Math.min(100, Math.max(0, (item.min_threshold / item.target_stock) * 100))
+          : 0;
+      const statusLabel = STATUS_LABELS[item.status] || item.status;
+
+      return `
+        <div class="coverage-row">
+          <div class="coverage-info">
+            <div class="coverage-name">${escapeHtml(item.name)}</div>
+            <div class="coverage-meta tabular-nums">${escapeHtml(item.sku)} &bull; Bay ${escapeHtml(item.bay_code)}</div>
+          </div>
+          <div class="coverage-bar-wrap">
+            <div class="coverage-track" aria-label="${escapeHtml(item.sku)} stock coverage ${fillWidth.toFixed(1)}%">
+              <div class="coverage-fill ${escapeHtml(item.status)}" style="width: ${fillWidth.toFixed(1)}%"></div>
+              <span
+                class="coverage-threshold-mark"
+                style="left: ${thresholdPct.toFixed(1)}%"
+                title="Min threshold: ${numberFmt.format(item.min_threshold)} units"
+              ></span>
+            </div>
+          </div>
+          <div class="coverage-stats tabular-nums">
+            <div class="coverage-ratio">
+              ${numberFmt.format(item.stock_qty)} <span class="coverage-ratio-muted">/ ${numberFmt.format(item.target_stock)} (${Number(item.fill_pct).toFixed(1)}%)</span>
+            </div>
+            <span class="status-pill ${escapeHtml(item.status)}">${escapeHtml(statusLabel)}</span>
+          </div>
+          <div class="coverage-action">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              data-action="restock-product"
+              data-id="${item.id}"
+            >Restock</button>
+          </div>
+        </div>
+      `;
+    })
     .join("");
 }
 
@@ -808,6 +958,8 @@ async function switchTab(tabName) {
     el.globalSearch.value = state.supSearch;
   } else if (tabName === "purchases") {
     el.globalSearch.value = state.poQuery.search;
+  } else if (tabName === "graphs") {
+    el.globalSearch.value = "";
   }
   el.globalSearchClear.hidden = !el.globalSearch.value;
 
@@ -825,6 +977,12 @@ async function switchTab(tabName) {
       await refreshSuppliers(true);
     } else if (tabName === "purchases") {
       await refreshPurchases();
+    } else if (tabName === "graphs") {
+      if (state.analyticsDirty || !state.analyticsData) {
+        await refreshAnalytics();
+      } else {
+        analyticsCharts.resizeAll();
+      }
     }
   }
 }
@@ -1291,6 +1449,13 @@ const applySearchDebounced = debounce(async (queryText) => {
     if (match) {
       await handleSelectProduct(match.id, { focusCamera: true });
     }
+  } else if (state.activeTab === "graphs") {
+    if (!queryText.trim()) return;
+    state.invQuery.search = queryText;
+    state.invQuery.page = 1;
+    el.invSearch.value = queryText;
+    await switchTab("inventory");
+    await refreshInventoryTable();
   }
 }, 200);
 
@@ -1303,6 +1468,20 @@ function wireEvents() {
     e.preventDefault();
     switchTab("inventory");
   });
+
+  if (el.btnLogout) {
+    el.btnLogout.addEventListener("click", async () => {
+      el.btnLogout.disabled = true;
+      try {
+        await logout();
+      } catch (_err) {
+        // Proceed back to landing page even if session was already cleared
+      }
+      scene3d.dispose();
+      analyticsCharts.destroyAll();
+      window.location.assign("/");
+    });
+  }
 
   // Global search
   el.globalSearch.addEventListener("input", () => {
@@ -1409,6 +1588,42 @@ function wireEvents() {
   el.btn3dZoomIn.addEventListener("click", () => scene3d.zoomIn());
   el.btn3dZoomOut.addEventListener("click", () => scene3d.zoomOut());
   el.btn3dReset.addEventListener("click", () => scene3d.resetView());
+
+  // Graph View (Analytics) filters, PNG exports & inline restock
+  for (const btn of el.graphRangeBtns) {
+    btn.addEventListener("click", async () => {
+      const nextRange = btn.dataset.graphRange;
+      if (!nextRange || state.analyticsQuery.range === nextRange) return;
+      state.analyticsQuery.range = nextRange;
+      for (const other of el.graphRangeBtns) {
+        const active = other === btn;
+        other.classList.toggle("is-active", active);
+        other.setAttribute("aria-pressed", String(active));
+      }
+      await refreshAnalytics();
+    });
+  }
+
+  el.graphCategory.addEventListener("change", async () => {
+    state.analyticsQuery.category = el.graphCategory.value;
+    await refreshAnalytics();
+  });
+
+  for (const btn of el.graphExportBtns) {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.exportChart;
+      const res = analyticsCharts.exportPng(key, state.analyticsQuery.range);
+      if (res.ok) {
+        showToast(`Exported ${res.label} as PNG.`, "success");
+      }
+    });
+  }
+
+  el.coverageList.addEventListener("click", (event) => {
+    const btn = event.target.closest("button[data-action]");
+    if (!btn) return;
+    handleProductAction(btn.dataset.action, Number(btn.dataset.id));
+  });
 
   // Suppliers view filters & actions
   const debouncedSupSearch = debounce(async () => {
@@ -1547,7 +1762,28 @@ function handleProductAction(action, productId) {
 // Bootstrap
 // ============================================================================
 
+function renderAuthenticatedUser(user) {
+  state.currentUser = user;
+  if (el.headerUserInitials) {
+    el.headerUserInitials.textContent = getUserInitials(user.full_name);
+  }
+  if (el.headerUserName) {
+    el.headerUserName.textContent = user.full_name;
+  }
+  if (el.headerUserSession) {
+    el.headerUserSession.title = `${user.full_name} (${user.role})`;
+  }
+}
+
 async function init() {
+  const user = await requireAuth({ redirectTo: "/?login=1" });
+  if (!user) {
+    scene3d.dispose();
+    return;
+  }
+  renderAuthenticatedUser(user);
+  document.body.classList.remove("is-auth-checking");
+
   wireEvents();
   try {
     await Promise.all([

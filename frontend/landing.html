@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>STOCX Inventory Management</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/landing.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- Sticky Top Navigation Bar -->
+  <header class="landing-nav" id="landing-nav">
+    <div class="nav-inner">
+      <a href="#overview" class="nav-brand" aria-label="STOCX home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2.75L20 7.35V16.65L12 21.25L4 16.65V7.35L12 2.75Z"/>
+            <path d="M12 21.25V12"/>
+            <path d="M20 7.35L12 12L4 7.35"/>
+          </svg>
+        </span>
+        <span class="brand-wordmark">STOCX</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#overview" class="nav-link is-active" data-section="overview">Overview</a>
+        <a href="#workflow" class="nav-link" data-section="workflow">Workflow</a>
+        <a href="#capabilities" class="nav-link" data-section="capabilities">Capabilities</a>
+        <a href="#architecture" class="nav-link" data-section="architecture">Architecture</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="btn btn-secondary" id="nav-btn-login">Log in</button>
+        <button type="button" class="btn btn-primary" id="nav-btn-workspace">Open Workspace</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="landing-main">
+    <!-- Section 1: Pinned 3D Warehouse Hero Stage -->
+    <section id="overview" class="hero-track" aria-label="STOCX overview">
+      <div class="hero-stage" id="hero-stage">
+        <div class="hero-stage-inner">
+          <div class="hero-copy">
+            <h1 class="hero-title">Spatial clarity for physical inventory.</h1>
+            <p class="hero-subtitle">
+              Track SKUs, suppliers, atomic purchase orders, and live bay occupancy inside one SQLite-backed operations workspace.
+            </p>
+
+            <div class="hero-cta-row">
+              <button type="button" class="btn btn-primary btn-lg" id="hero-btn-signin">Sign in to Workspace</button>
+              <a href="#workflow" class="hero-anchor-link">Explore Workflow</a>
+            </div>
+
+            <dl class="hero-metrics tabular-nums" id="hero-metrics" aria-label="Live workspace summary">
+              <div class="hero-metric-item">
+                <dt class="hero-metric-label">SKUs tracked</dt>
+                <dd class="hero-metric-value" id="metric-skus">12</dd>
+              </div>
+              <div class="hero-metric-item">
+                <dt class="hero-metric-label">Active suppliers</dt>
+                <dd class="hero-metric-value" id="metric-suppliers">5</dd>
+              </div>
+              <div class="hero-metric-item">
+                <dt class="hero-metric-label">Alerts monitored</dt>
+                <dd class="hero-metric-value" id="metric-alerts">5</dd>
+              </div>
+            </dl>
+
+            <div class="hero-stage-rail" aria-live="polite">
+              <div class="hero-stage-meta">
+                <span class="hero-stage-caption">Warehouse view</span>
+                <span class="hero-stage-label" id="hero-stage-label">Architectural overview</span>
+              </div>
+              <div class="hero-stage-track" aria-hidden="true">
+                <div class="hero-stage-fill" id="hero-stage-bar"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-visual-col">
+            <div class="hero-viewport-card" id="hero-viewport-card">
+              <div class="hero-3d-host" id="hero-3d-host" aria-label="Interactive 3D warehouse racking view"></div>
+
+              <!-- 2D Isometric SVG Fallback (shown automatically if WebGL is unavailable) -->
+              <div class="hero-3d-fallback" id="hero-3d-fallback" hidden>
+                <svg viewBox="0 0 640 420" width="100%" height="100%" role="img" aria-label="Isometric warehouse racking diagram">
+                  <rect width="640" height="420" fill="#F8FAFC"/>
+                  <g stroke="#E2E8F0" stroke-width="1">
+                    <line x1="60" y1="320" x2="320" y2="190"/>
+                    <line x1="140" y1="360" x2="400" y2="230"/>
+                    <line x1="220" y1="400" x2="480" y2="270"/>
+                    <line x1="580" y1="320" x2="320" y2="190"/>
+                    <line x1="500" y1="360" x2="240" y2="230"/>
+                    <line x1="420" y1="400" x2="160" y2="270"/>
+                  </g>
+                  <!-- Rack uprights and beams -->
+                  <g stroke="#64748B" stroke-width="2.5" fill="none">
+                    <line x1="170" y1="110" x2="170" y2="295"/>
+                    <line x1="270" y1="160" x2="270" y2="345"/>
+                    <line x1="370" y1="110" x2="370" y2="295"/>
+                    <line x1="470" y1="160" x2="470" y2="345"/>
+                    <line x1="170" y1="185" x2="270" y2="235"/>
+                    <line x1="170" y1="250" x2="270" y2="300"/>
+                    <line x1="370" y1="185" x2="470" y2="235"/>
+                    <line x1="370" y1="250" x2="470" y2="300"/>
+                  </g>
+                  <!-- Emerald crates (In Stock) -->
+                  <g>
+                    <polygon points="184,174 224,154 256,170 216,190" fill="#6EE7B7" stroke="#059669" stroke-width="1.5"/>
+                    <polygon points="184,174 216,190 216,222 184,206" fill="#34D399" stroke="#059669" stroke-width="1.5"/>
+                    <polygon points="216,190 256,170 256,202 216,222" fill="#10B981" stroke="#059669" stroke-width="1.5"/>
+
+                    <polygon points="184,240 224,220 256,236 216,256" fill="#6EE7B7" stroke="#059669" stroke-width="1.5"/>
+                    <polygon points="184,240 216,256 216,288 184,272" fill="#34D399" stroke="#059669" stroke-width="1.5"/>
+                    <polygon points="216,256 256,236 256,268 216,288" fill="#10B981" stroke="#059669" stroke-width="1.5"/>
+                  </g>
+                  <!-- Amber crate (Bay B-04 Low Stock) -->
+                  <g>
+                    <polygon points="384,174 424,154 456,170 416,190" fill="#FDE68A" stroke="#D97706" stroke-width="1.75"/>
+                    <polygon points="384,174 416,190 416,222 384,206" fill="#FBBF24" stroke="#D97706" stroke-width="1.75"/>
+                    <polygon points="416,190 456,170 456,202 416,222" fill="#F59E0B" stroke="#D97706" stroke-width="1.75"/>
+                  </g>
+                  <!-- Empty bay outline -->
+                  <g fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4 3">
+                    <polygon points="384,240 424,220 456,236 416,256"/>
+                    <polygon points="384,240 416,256 416,288 384,272"/>
+                    <polygon points="416,256 456,236 456,268 416,288"/>
+                  </g>
+                </svg>
+              </div>
+
+              <!-- Camera Controls -->
+              <div class="scene-controls" role="group" aria-label="3D camera controls">
+                <button type="button" class="scene-ctrl-btn" id="hero-btn-zoom-in" title="Zoom in" aria-label="Zoom in">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19"/>
+                    <line x1="5" y1="12" x2="19" y2="12"/>
+                  </svg>
+                </button>
+                <button type="button" class="scene-ctrl-btn" id="hero-btn-zoom-out" title="Zoom out" aria-label="Zoom out">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <line x1="5" y1="12" x2="19" y2="12"/>
+                  </svg>
+                </button>
+                <button type="button" class="scene-ctrl-btn" id="hero-btn-reset" title="Reset camera" aria-label="Reset camera">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                    <path d="M3 3v5h5"/>
+                  </svg>
+                </button>
+              </div>
+
+              <!-- Floating Bay Callout -->
+              <div class="hero-callout" id="hero-callout" aria-live="polite">
+                <div class="hero-callout-row">
+                  <span class="callout-dot is-low" id="hero-callout-dot" aria-hidden="true"></span>
+                  <span class="hero-callout-title tabular-nums" id="hero-callout-title">Bay B-04 &bull; Low Stock</span>
+                </div>
+                <div class="hero-callout-sub tabular-nums" id="hero-callout-sub">SKU-10924 &bull; 12 / 50 units</div>
+              </div>
+
+              <!-- Legend Footer -->
+              <div class="hero-viewport-footer">
+                <span class="viewport-caption tabular-nums">Zones A-C &bull; Racking system</span>
+                <div class="warehouse-legend" aria-label="Stock status legend">
+                  <span class="legend-item">
+                    <span class="legend-dot legend-dot-in" aria-hidden="true"></span>
+                    In Stock
+                  </span>
+                  <span class="legend-item">
+                    <span class="legend-dot legend-dot-low" aria-hidden="true"></span>
+                    Low Stock
+                  </span>
+                  <span class="legend-item">
+                    <span class="legend-dot legend-dot-empty" aria-hidden="true"></span>
+                    Empty
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Self-Drawing Supply Chain Path -->
+    <section id="workflow" class="workflow-section" aria-labelledby="workflow-heading">
+      <div class="section-inner">
+        <div class="section-header">
+          <h2 class="section-title" id="workflow-heading">Four stages from receiving dock to bay.</h2>
+          <p class="section-subtitle">
+            Every SKU change, supplier link, and purchase order stays reconciled in SQLite with zero manual spreadsheet syncing.
+          </p>
+        </div>
+
+        <div class="workflow-timeline" id="workflow-timeline">
+          <div class="workflow-svg-wrap" aria-hidden="true">
+            <svg id="workflow-svg" class="workflow-svg" viewBox="0 0 120 760" preserveAspectRatio="none">
+              <path
+                id="workflow-path-bg"
+                d="M 60 20 C 60 110, 96 130, 96 205 C 96 280, 24 300, 24 380 C 24 460, 96 480, 96 560 C 96 635, 60 660, 60 740"
+                fill="none"
+                stroke="#E2E8F0"
+                stroke-width="2"
+              />
+              <path
+                id="workflow-path-active"
+                d="M 60 20 C 60 110, 96 130, 96 205 C 96 280, 24 300, 24 380 C 24 460, 96 480, 96 560 C 96 635, 60 660, 60 740"
+                fill="none"
+                stroke="#0F172A"
+                stroke-width="2.25"
+                stroke-linecap="round"
+              />
+            </svg>
+          </div>
+
+          <ol class="workflow-steps">
+            <li class="workflow-step is-left" data-threshold="0.06">
+              <div class="workflow-node" aria-hidden="true"></div>
+              <article class="workflow-card">
+                <div class="workflow-step-index tabular-nums">01</div>
+                <h3 class="workflow-step-title">Catalog &amp; SKUs</h3>
+                <p class="workflow-step-copy">
+                  Register SKUs with categories, minimum thresholds, target stock levels, unit costs, and exact bay and shelf coordinates.
+                </p>
+              </article>
+            </li>
+
+            <li class="workflow-step is-right" data-threshold="0.34">
+              <div class="workflow-node" aria-hidden="true"></div>
+              <article class="workflow-card">
+                <div class="workflow-step-index tabular-nums">02</div>
+                <h3 class="workflow-step-title">Supplier Directory</h3>
+                <p class="workflow-step-copy">
+                  Store vendor emails, phone contacts, and lead times with foreign-key protection preventing accidental deletion of linked suppliers.
+                </p>
+              </article>
+            </li>
+
+            <li class="workflow-step is-left" data-threshold="0.62">
+              <div class="workflow-node" aria-hidden="true"></div>
+              <article class="workflow-card">
+                <div class="workflow-step-index tabular-nums">03</div>
+                <h3 class="workflow-step-title">Transactional Purchase Orders</h3>
+                <p class="workflow-step-copy">
+                  Create, adjust, or reverse purchase orders inside atomic SQLite transactions that automatically reconcile stock quantities and audit history.
+                </p>
+              </article>
+            </li>
+
+            <li class="workflow-step is-right" data-threshold="0.86">
+              <div class="workflow-node" aria-hidden="true"></div>
+              <article class="workflow-card">
+                <div class="workflow-step-index tabular-nums">04</div>
+                <h3 class="workflow-step-title">3D Bay &amp; Statistical Visibility</h3>
+                <p class="workflow-step-copy">
+                  Inspect physical rack utilization in Three.js alongside live SQL-aggregated valuation, supplier spend, and critical coverage charts.
+                </p>
+              </article>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Pinned Horizontal Capability Reel -->
+    <section id="capabilities" class="reel-track" aria-labelledby="capabilities-heading">
+      <div class="reel-sticky" id="reel-sticky">
+        <div class="reel-inner">
+          <div class="reel-header">
+            <div>
+              <h2 class="section-title" id="capabilities-heading">Built for daily warehouse operations.</h2>
+              <p class="section-subtitle">Four synchronized workspace modules backed by one relational database.</p>
+            </div>
+            <div class="reel-progress-wrap" aria-hidden="true">
+              <span class="reel-counter tabular-nums" id="reel-counter">1 / 4</span>
+              <div class="reel-progress-bar">
+                <div class="reel-progress-fill" id="reel-progress-fill"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="reel-viewport" id="reel-viewport">
+            <div class="reel-strip" id="reel-strip">
+              <!-- Card 1: Filterable Inventory Ledger -->
+              <article class="reel-card">
+                <div class="reel-mockup" aria-hidden="true">
+                  <div class="mock-toolbar">
+                    <span class="mock-search">Search SKU or item...</span>
+                    <span class="mock-select">All statuses</span>
+                    <span class="mock-btn-outline">Export CSV</span>
+                  </div>
+                  <div class="mock-table">
+                    <div class="mock-row mock-row-head">
+                      <span>SKU</span>
+                      <span>Product</span>
+                      <span>Stock</span>
+                      <span>Status</span>
+                    </div>
+                    <div class="mock-row tabular-nums">
+                      <span class="mock-sku">SKU-10412</span>
+                      <span class="mock-name">24V PLC Controller</span>
+                      <span class="mock-bar-cell">
+                        <span class="mock-bar"><span style="width:70%;background:#10B981"></span></span>
+                        <span>42/60</span>
+                      </span>
+                      <span class="mock-pill is-in">In Stock</span>
+                    </div>
+                    <div class="mock-row tabular-nums is-focus">
+                      <span class="mock-sku">SKU-10924</span>
+                      <span class="mock-name">Optical Safety Sensor</span>
+                      <span class="mock-bar-cell">
+                        <span class="mock-bar"><span style="width:24%;background:#F59E0B"></span></span>
+                        <span>12/50</span>
+                      </span>
+                      <span class="mock-pill is-low">Low Stock</span>
+                    </div>
+                    <div class="mock-row tabular-nums">
+                      <span class="mock-sku">SKU-11005</span>
+                      <span class="mock-name">Cat6A Flex Cable 50m</span>
+                      <span class="mock-bar-cell">
+                        <span class="mock-bar"><span style="width:0%;background:#EF4444"></span></span>
+                        <span>0/35</span>
+                      </span>
+                      <span class="mock-pill is-out">Out of Stock</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="reel-card-body">
+                  <h3 class="reel-card-title">Filterable Inventory Ledger</h3>
+                  <p class="reel-card-copy">
+                    Search across SKUs, bay codes, categories, and suppliers with live stock progress bars, pagination, and one-click CSV export.
+                  </p>
+                </div>
+              </article>
+
+              <!-- Card 2: One-Click Restock Workflow -->
+              <article class="reel-card">
+                <div class="reel-mockup" aria-hidden="true">
+                  <div class="mock-modal-head">
+                    <span class="mock-modal-title">Record Purchase</span>
+                    <span class="mock-modal-po tabular-nums">PO-2026-0109</span>
+                  </div>
+                  <div class="mock-form-grid tabular-nums">
+                    <div class="mock-field">
+                      <span class="mock-field-label">Product</span>
+                      <span class="mock-field-val">SKU-10924 Optical Safety Sensor</span>
+                    </div>
+                    <div class="mock-field-row">
+                      <div class="mock-field">
+                        <span class="mock-field-label">Restock Qty</span>
+                        <span class="mock-field-val">38 units</span>
+                      </div>
+                      <div class="mock-field">
+                        <span class="mock-field-label">Unit Cost</span>
+                        <span class="mock-field-val">$189.00</span>
+                      </div>
+                      <div class="mock-field">
+                        <span class="mock-field-label">Total</span>
+                        <span class="mock-field-val is-strong">$7,182.00</span>
+                      </div>
+                    </div>
+                    <div class="mock-ledger-line">
+                      <span class="mock-delta">+38 units</span>
+                      <span class="mock-arrow">12 &rarr; 50 units</span>
+                      <span class="mock-pill is-in">In Stock</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="reel-card-body">
+                  <h3 class="reel-card-title">One-Click Restock Workflow</h3>
+                  <p class="reel-card-copy">
+                    Trigger pre-filled purchase orders straight from low-stock rows with exact deficit quantities and atomic SQLite stock updates.
+                  </p>
+                </div>
+              </article>
+
+              <!-- Card 3: Interactive 3D Warehouse Map -->
+              <article class="reel-card">
+                <div class="reel-mockup mock-3d-wrap" aria-hidden="true">
+                  <svg viewBox="0 0 360 176" width="100%" height="100%">
+                    <rect width="360" height="176" fill="#F8FAFC" rx="6"/>
+                    <g stroke="#E2E8F0" stroke-width="1">
+                      <line x1="20" y1="145" x2="180" y2="65"/>
+                      <line x1="80" y1="165" x2="240" y2="85"/>
+                      <line x1="220" y1="145" x2="60" y2="65"/>
+                    </g>
+                    <g stroke="#64748B" stroke-width="2">
+                      <line x1="64" y1="36" x2="64" y2="132"/>
+                      <line x1="126" y1="68" x2="126" y2="156"/>
+                      <line x1="188" y1="36" x2="188" y2="132"/>
+                      <line x1="64" y1="84" x2="126" y2="116"/>
+                      <line x1="126" y1="116" x2="188" y2="84"/>
+                    </g>
+                    <polygon points="74,78 98,66 118,76 94,88" fill="#6EE7B7" stroke="#059669" stroke-width="1.2"/>
+                    <polygon points="74,78 94,88 94,108 74,98" fill="#34D399" stroke="#059669" stroke-width="1.2"/>
+                    <polygon points="94,88 118,76 118,96 94,108" fill="#10B981" stroke="#059669" stroke-width="1.2"/>
+
+                    <polygon points="134,78 158,66 178,76 154,88" fill="#FDE68A" stroke="#D97706" stroke-width="1.5"/>
+                    <polygon points="134,78 154,88 154,108 134,98" fill="#FBBF24" stroke="#D97706" stroke-width="1.5"/>
+                    <polygon points="154,88 178,76 178,96 154,108" fill="#F59E0B" stroke="#D97706" stroke-width="1.5"/>
+
+                    <rect x="218" y="24" width="124" height="128" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+                    <text x="230" y="48" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#0F172A">Bay B-04</text>
+                    <text x="230" y="66" font-family="Inter, sans-serif" font-size="10" fill="#64748B">SKU-10924</text>
+                    <rect x="230" y="80" width="100" height="6" rx="3" fill="#F1F5F9"/>
+                    <rect x="230" y="80" width="28" height="6" rx="3" fill="#F59E0B"/>
+                    <text x="230" y="106" font-family="Inter, sans-serif" font-size="10" fill="#475569">12 / 50 units</text>
+                    <rect x="230" y="118" width="76" height="22" rx="4" fill="#0F172A"/>
+                    <text x="247" y="133" font-family="Inter, sans-serif" font-size="10" font-weight="500" fill="#FFFFFF">Restock</text>
+                  </svg>
+                </div>
+                <div class="reel-card-body">
+                  <h3 class="reel-card-title">Interactive 3D Warehouse Map</h3>
+                  <p class="reel-card-copy">
+                    Select any pallet crate in Three.js to highlight its ledger row, inspect recent movement history, or focus the camera from the table.
+                  </p>
+                </div>
+              </article>
+
+              <!-- Card 4: Statistical Graph View -->
+              <article class="reel-card">
+                <div class="reel-mockup mock-charts-wrap" aria-hidden="true">
+                  <svg viewBox="0 0 360 176" width="100%" height="100%">
+                    <rect width="360" height="176" fill="#FFFFFF" rx="6"/>
+                    <!-- Left miniature spend trend -->
+                    <line x1="20" y1="42" x2="188" y2="42" stroke="#F1F5F9" stroke-width="1"/>
+                    <line x1="20" y1="84" x2="188" y2="84" stroke="#F1F5F9" stroke-width="1"/>
+                    <line x1="20" y1="126" x2="188" y2="126" stroke="#F1F5F9" stroke-width="1"/>
+                    <path d="M 24 122 L 56 96 L 88 104 L 120 68 L 152 78 L 184 44 L 184 140 L 24 140 Z" fill="rgba(15, 23, 42, 0.08)"/>
+                    <path d="M 24 122 L 56 96 L 88 104 L 120 68 L 152 78 L 184 44" fill="none" stroke="#0F172A" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+                    <circle cx="184" cy="44" r="3.5" fill="#0F172A"/>
+                    <text x="20" y="24" font-family="Inter, sans-serif" font-size="10.5" font-weight="600" fill="#0F172A">Spend Trend</text>
+
+                    <!-- Right miniature thin-ring doughnut + bars -->
+                    <g transform="translate(278, 66)">
+                      <circle r="30" fill="none" stroke="#16A34A" stroke-width="8" stroke-dasharray="110 189" transform="rotate(-90)"/>
+                      <circle r="30" fill="none" stroke="#D97706" stroke-width="8" stroke-dasharray="47 189" stroke-dashoffset="-112" transform="rotate(-90)"/>
+                      <circle r="30" fill="none" stroke="#DC2626" stroke-width="8" stroke-dasharray="28 189" stroke-dashoffset="-161" transform="rotate(-90)"/>
+                      <text y="4" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#0F172A">12</text>
+                    </g>
+                    <rect x="224" y="118" width="114" height="7" rx="3.5" fill="#F1F5F9"/>
+                    <rect x="224" y="118" width="88" height="7" rx="3.5" fill="#0F172A"/>
+                    <rect x="224" y="134" width="114" height="7" rx="3.5" fill="#F1F5F9"/>
+                    <rect x="224" y="134" width="64" height="7" rx="3.5" fill="#334155"/>
+                    <rect x="224" y="150" width="114" height="7" rx="3.5" fill="#F1F5F9"/>
+                    <rect x="224" y="150" width="44" height="7" rx="3.5" fill="#64748B"/>
+                  </svg>
+                </div>
+                <div class="reel-card-body">
+                  <h3 class="reel-card-title">Statistical Graph View</h3>
+                  <p class="reel-card-copy">
+                    Monitor category valuation, stock health distribution, supplier spend, and critical coverage gaps with direct PNG chart export.
+                  </p>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Architecture Overview, Closing CTA & Minimal Footer -->
+    <section id="architecture" class="architecture-section" aria-labelledby="architecture-heading">
+      <div class="section-inner">
+        <div class="section-header">
+          <h2 class="section-title" id="architecture-heading">Single-server reliability without extra infrastructure.</h2>
+          <p class="section-subtitle">
+            Designed to run locally from one FastAPI process with strict foreign keys, cookie sessions, and clean browser modules.
+          </p>
+        </div>
+
+        <div class="arch-grid">
+          <div class="arch-item">
+            <h3 class="arch-item-title">Atomic SQLite Ledger</h3>
+            <p class="arch-item-copy">
+              WAL mode, enforced foreign keys, and explicit IMMEDIATE transactions keep purchase orders and stock balances consistent.
+            </p>
+          </div>
+          <div class="arch-item">
+            <h3 class="arch-item-title">Validated FastAPI REST</h3>
+            <p class="arch-item-copy">
+              Pydantic v2 request validation, PBKDF2-HMAC-SHA256 authentication, and live SQL analytics served under a documented OpenAPI schema.
+            </p>
+          </div>
+          <div class="arch-item">
+            <h3 class="arch-item-title">Synchronized 3D &amp; Charts</h3>
+            <p class="arch-item-copy">
+              Native ES modules pair Three.js r186 racking visualization with Chart.js v4 analytics and automatic render-loop pause management.
+            </p>
+          </div>
+        </div>
+
+        <div class="closing-cta">
+          <div class="closing-cta-copy">
+            <h2 class="closing-cta-title">Open the STOCX workspace.</h2>
+            <p class="closing-cta-subtitle">
+              Sign in to manage inventory, record purchase orders, and inspect the 3D warehouse floor.
+            </p>
+          </div>
+          <div class="closing-cta-actions">
+            <button type="button" class="btn btn-primary btn-lg" id="cta-btn-login">Log in</button>
+            <a href="/docs" class="btn btn-secondary btn-lg">API Docs (/docs)</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="landing-footer">
+    <div class="footer-inner">
+      <span class="footer-brand">STOCX Inventory Management System</span>
+      <div class="footer-links">
+        <a href="#overview">Overview</a>
+        <a href="#workflow">Workflow</a>
+        <a href="#capabilities">Capabilities</a>
+        <a href="/docs">API Docs</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Login / Create Account Modal -->
+  <div
+    class="modal-backdrop"
+    id="modal-auth"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modal-auth-title"
+    hidden
+  >
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-auth-title">Sign in to STOCX</h2>
+        <button type="button" class="modal-close" id="modal-auth-close" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
+        <button
+          type="button"
+          class="auth-tab is-active"
+          id="auth-tab-login"
+          role="tab"
+          aria-selected="true"
+          aria-controls="form-login"
+        >Log in</button>
+        <button
+          type="button"
+          class="auth-tab"
+          id="auth-tab-register"
+          role="tab"
+          aria-selected="false"
+          aria-controls="form-register"
+        >Create account</button>
+      </div>
+
+      <div class="form-alert" id="auth-form-error" role="alert" hidden></div>
+
+      <!-- Log in Form -->
+      <form id="form-login" class="auth-form" role="tabpanel" aria-labelledby="auth-tab-login" novalidate>
+        <div class="form-field">
+          <label for="auth-login-email">Email</label>
+          <input
+            type="email"
+            id="auth-login-email"
+            name="email"
+            class="input"
+            placeholder="admin@stocx.io"
+            autocomplete="email"
+            required
+          >
+          <span class="field-error" data-error-for="email"></span>
+        </div>
+
+        <div class="form-field">
+          <label for="auth-login-password">Password</label>
+          <input
+            type="password"
+            id="auth-login-password"
+            name="password"
+            class="input"
+            placeholder="Enter password"
+            autocomplete="current-password"
+            required
+          >
+          <span class="field-error" data-error-for="password"></span>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="btn-login-submit">Log in</button>
+
+        <div class="demo-credentials-row">
+          <button type="button" class="btn-text-link" id="btn-use-demo">Use demo credentials</button>
+          <span class="demo-credentials-hint tabular-nums">admin@stocx.io / admin123</span>
+        </div>
+      </form>
+
+      <!-- Create Account Form -->
+      <form id="form-register" class="auth-form" role="tabpanel" aria-labelledby="auth-tab-register" novalidate hidden>
+        <div class="form-field">
+          <label for="auth-reg-name">Full name</label>
+          <input
+            type="text"
+            id="auth-reg-name"
+            name="full_name"
+            class="input"
+            placeholder="Jordan Patel"
+            autocomplete="name"
+            required
+          >
+          <span class="field-error" data-error-for="full_name"></span>
+        </div>
+
+        <div class="form-field">
+          <label for="auth-reg-email">Work email</label>
+          <input
+            type="email"
+            id="auth-reg-email"
+            name="email"
+            class="input"
+            placeholder="jordan@company.com"
+            autocomplete="email"
+            required
+          >
+          <span class="field-error" data-error-for="email"></span>
+        </div>
+
+        <div class="form-field">
+          <label for="auth-reg-password">Password</label>
+          <input
+            type="password"
+            id="auth-reg-password"
+            name="password"
+            class="input"
+            placeholder="Minimum 6 characters"
+            autocomplete="new-password"
+            minlength="6"
+            required
+          >
+          <span class="field-error" data-error-for="password"></span>
+        </div>
+
+        <div class="form-field">
+          <label for="auth-reg-role">Role (optional)</label>
+          <input
+            type="text"
+            id="auth-reg-role"
+            name="role"
+            class="input"
+            placeholder="Operations Manager"
+          >
+          <span class="field-error" data-error-for="role"></span>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="btn-register-submit">Create account</button>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="/js/landing.js"></script>
+</body>
+</html>

@@ -84,6 +84,9 @@ export class WarehouseScene3D {
 
     this.supported = true;
     this.paused = false;
+    this._loopRunning = false;
+    this._disposed = false;
+    this._animateLoop = () => this._animate();
     this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     this.rowsCount = 3;
@@ -178,7 +181,7 @@ export class WarehouseScene3D {
     this._bindEvents();
     this.handleResize();
 
-    this.renderer.setAnimationLoop(() => this._animate());
+    this._startLoop();
   }
 
   _setupLightingAndFloor() {
@@ -617,11 +620,33 @@ export class WarehouseScene3D {
     this.handleResize();
   }
 
+  get isRunning() {
+    return this._loopRunning;
+  }
+
+  _startLoop() {
+    if (!this.supported || this._disposed || this._loopRunning) return;
+    this.timer.update();
+    this._loopRunning = true;
+    this.renderer.setAnimationLoop(this._animateLoop);
+  }
+
+  _stopLoop() {
+    if (!this.supported || !this._loopRunning) return;
+    this._loopRunning = false;
+    this.renderer.setAnimationLoop(null);
+  }
+
   setPaused(paused) {
-    if (!this.supported) return;
-    this.paused = paused;
-    if (!paused) {
+    if (!this.supported || this._disposed) return;
+    const nextPaused = Boolean(paused);
+    if (this.paused === nextPaused && this._loopRunning === !nextPaused) return;
+    this.paused = nextPaused;
+    if (nextPaused) {
+      this._stopLoop();
+    } else {
       this.handleResize();
+      this._startLoop();
     }
   }
 
@@ -661,7 +686,7 @@ export class WarehouseScene3D {
     const dom = this.renderer.domElement;
 
     this._onPointerDown = (event) => {
-      if (event.button !== 0) return;
+      if (this.paused || event.button !== 0) return;
       this.isPointerDown = true;
       this.pointerDownPos.x = event.clientX;
       this.pointerDownPos.y = event.clientY;
@@ -679,7 +704,7 @@ export class WarehouseScene3D {
     };
 
     this._onPointerUp = (event) => {
-      if (!this.isPointerDown) return;
+      if (this.paused || !this.isPointerDown) return;
       this.isPointerDown = false;
       const dx = event.clientX - this.pointerDownPos.x;
       const dy = event.clientY - this.pointerDownPos.y;
@@ -825,9 +850,10 @@ export class WarehouseScene3D {
   }
 
   dispose() {
-    if (!this.supported) return;
+    if (!this.supported || this._disposed) return;
 
-    this.renderer.setAnimationLoop(null);
+    this._disposed = true;
+    this._stopLoop();
     this.timer.dispose();
     this.controls.dispose();
 
